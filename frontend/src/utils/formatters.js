@@ -1,0 +1,136 @@
+function formatList(items) {
+  if (!items || items.length === 0) {
+    return '- To be confirmed.';
+  }
+  return items.map((item) => `- ${item}`).join('\n');
+}
+
+export function formatRequirementsMarkdown(requirements) {
+  if (!requirements || requirements.length === 0) {
+    return '# Requirements & Source Verification\n\n- None identified.';
+  }
+  const lines = requirements.map((req) => {
+    const quote = req.sourceEvidence?.sourceQuote
+      ? ` | Quote: "${req.sourceEvidence.sourceQuote}" [${req.sourceEvidence.sourceStart}..${req.sourceEvidence.sourceEnd})`
+      : '';
+    const editedTag = req.userEdited ? ' [Edited]' : '';
+    return `- [${req.classification}] (${req.sourceEvidence?.verificationStatus || 'UNKNOWN'})${editedTag} ${req.requirement} — ${req.reason || ''}${quote}`;
+  });
+  return ['# Requirements & Source Verification', '', ...lines].join('\n');
+}
+
+export function formatProjectBriefMarkdown(brief) {
+  return [
+    '# Project Brief',
+    '',
+    '## 1. Project Overview',
+    brief.projectOverview || 'To be confirmed.',
+    '',
+    '## 2. Project Objective',
+    brief.projectObjective || 'To be confirmed.',
+    '',
+    '## 3. Target Users',
+    brief.targetUsers || 'To be confirmed.',
+    '',
+    '## 4. Confirmed Requirements',
+    formatList(brief.confirmedRequirements),
+    '',
+    '## 5. Unclear Requirements',
+    formatList(brief.unclearRequirements),
+    '',
+    '## 6. Missing Information',
+    formatList(brief.missingInformation),
+    '',
+    '## 7. Functional Requirements',
+    formatList(brief.functionalRequirements),
+    '',
+    '## 8. Non-Functional Requirements',
+    formatList(brief.nonFunctionalRequirements),
+    '',
+    '## 9. Technical Constraints',
+    formatList(brief.technicalConstraints),
+    '',
+    '## 10. Deliverables',
+    formatList(brief.deliverables),
+    '',
+    '## 11. Dependencies',
+    formatList(brief.dependencies),
+    '',
+    '## 12. Clarification Questions',
+    formatList(brief.clarificationQuestions),
+    '',
+    '## 13. Assumptions Requiring Confirmation',
+    formatList(brief.assumptionsRequiringConfirmation),
+    '',
+    '## 14. Acceptance Criteria',
+    brief.acceptanceCriteria || 'To be confirmed.',
+    '',
+    '## 15. Open Decisions',
+    formatList(brief.openDecisions),
+    '',
+    '## Timeline and Milestones',
+    brief.timelineAndMilestones || 'To be confirmed.',
+  ].join('\n');
+}
+
+export function formatDeliverablesMarkdown(deliverablesChecklist) {
+  if (!deliverablesChecklist || deliverablesChecklist.length === 0) {
+    return '# Deliverables Checklist\n\n- [ ] To be confirmed.';
+  }
+  const lines = deliverablesChecklist.map(
+    (item) =>
+      `- [${item.completed ? 'x' : ' '}] ${item.title || item.description} (${item.status || 'To be confirmed'})${
+        item.description && item.title && item.description !== item.title ? `: ${item.description}` : ''
+      }`
+  );
+  return ['# Deliverables Checklist', '', ...lines].join('\n');
+}
+
+export function formatClarificationQuestionsMarkdown(questions) {
+  if (!questions || questions.length === 0) {
+    return '# Clarification Questions\n\nNo open clarification questions.';
+  }
+  const lines = questions.map(
+    (q, idx) =>
+      `${idx + 1}. [${q.priority}] ${q.question}\n   - Related: ${q.relatedRequirement}\n   - Why it matters: ${
+        q.whyItMatters || ''
+      }\n   - Impact if unanswered: ${q.impactIfUnanswered || ''}`
+  );
+  return ['# Prioritised Clarification Questions', '', ...lines].join('\n');
+}
+
+export function formatFullAnalysisMarkdown(analysis) {
+  const vagueLines = (analysis.vagueExpressions || []).map(
+    (v) => `- "${v.phrase}": ${v.whyUnclear} (Direction: ${v.clarificationDirection})`
+  );
+
+  const missingLines = (analysis.missingInformationChecklist || []).map(
+    (m) => `- ${m.topic} [${m.status}]: ${m.reason}`
+  );
+
+  return [
+    '# BriefReady Analysis Report',
+    '',
+    `Project Type: ${analysis.resolvedProjectType} (Confidence: ${analysis.projectTypeConfidence})`,
+    '',
+    '## Original Request',
+    analysis.originalRequest,
+    '',
+    '## Executive Summary',
+    analysis.executiveSummary,
+    '',
+    formatRequirementsMarkdown(analysis.requirements),
+    '',
+    '## Vague & Ambiguous Expressions',
+    ...(vagueLines.length > 0 ? vagueLines : ['- None identified.']),
+    '',
+    '## Missing Information Checklist',
+    ...(missingLines.length > 0 ? missingLines : ['- None identified.']),
+    '',
+    formatClarificationQuestionsMarkdown(analysis.clarificationQuestions),
+    '',
+    formatProjectBriefMarkdown(analysis.brief),
+    '',
+    formatDeliverablesMarkdown(analysis.deliverablesChecklist),
+  ].join('\n');
+}

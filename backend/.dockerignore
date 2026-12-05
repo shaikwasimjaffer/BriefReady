@@ -1,0 +1,14 @@
+target/
+.env
+.env.*
+!.env.example
+apikey.txt
+*.key
+*.pem
+*.log
+.git/
+.gitignore
+.idea/
+.vscode/
+*.iml
+HELP.md

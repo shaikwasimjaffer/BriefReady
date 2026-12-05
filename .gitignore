@@ -1,0 +1,13 @@
+# Environment & API key secrets
+.env
+.env.*
+!.env.example
+apikey.txt
+*.key
+*.pem
+
+# Build outputs
+backend/target/
+frontend/dist/
+frontend/node_modules/
+*.log
