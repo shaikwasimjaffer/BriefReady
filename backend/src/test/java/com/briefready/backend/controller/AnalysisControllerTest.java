@@ -12,17 +12,20 @@ import com.briefready.backend.domain.ProjectType;
 import com.briefready.backend.dto.AnalysisResponse;
 import com.briefready.backend.dto.RequirementCounts;
 import com.briefready.backend.exception.AiAnalysisException;
+import com.briefready.backend.service.AnalysisTrafficGuard;
 import com.briefready.backend.service.RequirementAnalysisService;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(AnalysisController.class)
+@Import(AnalysisTrafficGuard.class)
 class AnalysisControllerTest {
 
     @Autowired
@@ -41,7 +44,7 @@ class AnalysisControllerTest {
             "Explicitly mentions website.",
             "Booking website.",
             List.of(),
-            new RequirementCounts(0, 0, 0, 0, 0),
+            new RequirementCounts(0, 0, 0, 0, 0, 0),
             List.of(),
             List.of(),
             List.of(),
@@ -105,6 +108,21 @@ class AnalysisControllerTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.fieldErrors[0].field").value("rawText"));
+    }
+
+    @Test
+    void rejectsMalformedJsonAndInvalidEnumWith400() throws Exception {
+        mockMvc.perform(post("/api/analysis")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"rawText\":\"Build website.\",\"projectType\":\"DESKTOP_APP\"}"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400));
+
+        mockMvc.perform(post("/api/analysis")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{broken-json"))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test

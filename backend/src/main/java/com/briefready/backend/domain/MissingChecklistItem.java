@@ -8,7 +8,10 @@ import java.util.List;
 public record MissingChecklistItem(
     String id,
     String topic,
-    String reason,
+    String explanation,
+    String whyItMatters,
+    String relatedRequirement,
+    DecisionCategory decisionCategory,
     String status,
     List<ImpactDimension> relevantDimensions
 ) {

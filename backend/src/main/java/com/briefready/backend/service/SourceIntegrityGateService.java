@@ -34,7 +34,8 @@ public class SourceIntegrityGateService {
             .toList();
 
         long verifiedCount = verified.stream()
-            .filter(v -> v.sourceEvidence().verificationStatus() == VerificationStatus.VERIFIED)
+            .filter(v -> v.sourceEvidence().verificationStatus() == VerificationStatus.VERIFIED
+                || v.sourceEvidence().verificationStatus() == VerificationStatus.POSITION_CORRECTED)
             .count();
         long unverifiedCount = verified.stream()
             .filter(v -> v.sourceEvidence().verificationStatus() == VerificationStatus.UNVERIFIED)
@@ -100,10 +101,17 @@ public class SourceIntegrityGateService {
         if (occurrences.size() == 1) {
             int canonicalStart = occurrences.get(0);
             int canonicalEnd = canonicalStart + quote.length();
-            String warning = (hasBothPositions || hasPartialPosition)
-                ? "Supplied source positions did not match the quotation; canonical server positions were calculated."
-                : null;
-            return new SourceEvidence(quote, canonicalStart, canonicalEnd, VerificationStatus.VERIFIED, warning);
+            boolean suppliedInaccurate = hasBothPositions || hasPartialPosition;
+            if (suppliedInaccurate) {
+                return new SourceEvidence(
+                    quote,
+                    canonicalStart,
+                    canonicalEnd,
+                    VerificationStatus.POSITION_CORRECTED,
+                    "Model-supplied offsets did not match; canonical server positions were calculated."
+                );
+            }
+            return new SourceEvidence(quote, canonicalStart, canonicalEnd, VerificationStatus.VERIFIED, null);
         }
 
         return new SourceEvidence(

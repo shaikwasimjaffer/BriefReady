@@ -1,4 +1,4 @@
-import { AlertTriangle, HelpCircle, ShieldCheck, ShieldX, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HelpCircle, Info, ShieldCheck, ShieldX, Trash2 } from 'lucide-react';
 
 const CLASSIFICATION_STYLES = {
   CONFIRMED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -8,8 +8,16 @@ const CLASSIFICATION_STYLES = {
 
 const VERIFICATION_STYLES = {
   VERIFIED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
+  POSITION_CORRECTED: 'border-sky-200 bg-sky-50 text-sky-800',
   UNVERIFIED: 'border-rose-200 bg-rose-50 text-rose-800',
   NOT_APPLICABLE: 'border-slate-200 bg-slate-100 text-slate-600',
+};
+
+const VERIFICATION_LABELS = {
+  VERIFIED: 'VERIFIED',
+  POSITION_CORRECTED: 'POSITION CORRECTED',
+  UNVERIFIED: 'UNVERIFIED',
+  NOT_APPLICABLE: 'NOT APPLICABLE',
 };
 
 export default function RequirementsSection({
@@ -17,6 +25,7 @@ export default function RequirementsSection({
   counts,
   onUpdateRequirement,
   onReclassifyRequirement,
+  onToggleEditReviewed,
   onRemoveRequirement,
 }) {
   return (
@@ -31,8 +40,8 @@ export default function RequirementsSection({
             Requirement Classification &amp; Source Verification
           </h3>
           <p className="mt-0.5 text-xs text-slate-600">
-            AI-extracted items are verified by the Source Integrity Gate. Edit descriptions, reclassify, or remove
-            findings; modified rows are tagged as user-edited.
+            Counts below reflect current requirements checked by the deterministic Source Integrity Gate. Editing text
+            or reclassifying preserves original server evidence while flagging edited interpretations for review.
           </p>
         </div>
         <div className="flex flex-wrap gap-2 text-xs">
@@ -46,11 +55,21 @@ export default function RequirementsSection({
             Missing: {counts.missing}
           </span>
           <span className="rounded-md border border-emerald-200 bg-white px-2.5 py-1 font-medium text-emerald-700">
-            Verified: {counts.verified}
+            Verified Quotes: {counts.verified}
           </span>
+          {counts.positionCorrected > 0 && (
+            <span className="rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 font-medium text-sky-800">
+              Position Corrected: {counts.positionCorrected}
+            </span>
+          )}
           {counts.unverified > 0 && (
             <span className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 font-medium text-rose-800">
               Unverified: {counts.unverified}
+            </span>
+          )}
+          {counts.edited > 0 && (
+            <span className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-900">
+              Edited: {counts.edited}
             </span>
           )}
         </div>
@@ -63,10 +82,12 @@ export default function RequirementsSection({
           {requirements.map((item, index) => {
             const evidence = item.sourceEvidence || {};
             const verificationStatus = evidence.verificationStatus || 'UNVERIFIED';
+            const verificationLabel = VERIFICATION_LABELS[verificationStatus] || verificationStatus;
+            const isModified = Boolean(item.userEditedText || item.userReclassified || item.userEdited);
 
             return (
               <div
-                key={`req-${index}`}
+                key={item.id || `req-${index}`}
                 className="rounded-lg border border-slate-200 bg-slate-50/40 p-4"
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -90,17 +111,31 @@ export default function RequirementsSection({
                           VERIFICATION_STYLES[verificationStatus] || VERIFICATION_STYLES.UNVERIFIED
                         }`}
                       >
-                        {verificationStatus === 'VERIFIED' && <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />}
+                        {(verificationStatus === 'VERIFIED' || verificationStatus === 'POSITION_CORRECTED') && (
+                          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                        )}
                         {verificationStatus === 'UNVERIFIED' && <ShieldX className="h-3.5 w-3.5" aria-hidden="true" />}
                         {verificationStatus === 'NOT_APPLICABLE' && (
                           <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
-                        {verificationStatus}
+                        {verificationLabel}
                       </span>
 
                       <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600">
-                        {item.userEdited ? 'Edited by user' : 'AI extracted'}
+                        {isModified ? 'Edited by user' : 'AI extracted'}
                       </span>
+
+                      {isModified && (
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                            item.editReviewed
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                              : 'border-amber-200 bg-amber-50 text-amber-900'
+                          }`}
+                        >
+                          {item.editReviewed ? 'Edit Reviewed' : 'Edited — Re-review required'}
+                        </span>
+                      )}
 
                       {item.originalClassification && item.originalClassification !== item.classification && (
                         <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] text-slate-500">
@@ -117,11 +152,17 @@ export default function RequirementsSection({
                       className="w-full rounded-md border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
                     />
 
+                    {item.originalRequirement && item.originalRequirement !== item.requirement && (
+                      <p className="text-[11px] text-slate-500">
+                        Original server-extracted text: &ldquo;{item.originalRequirement}&rdquo;
+                      </p>
+                    )}
+
                     {item.reason && <p className="text-xs leading-relaxed text-slate-600">{item.reason}</p>}
 
                     {evidence.sourceQuote && (
                       <div className="break-words rounded-md border border-slate-200 bg-white px-3 py-2 text-xs">
-                        <span className="font-medium text-slate-700">Source Quote: </span>
+                        <span className="font-medium text-slate-700">Original Server Quote: </span>
                         <span className="font-mono text-slate-900">&ldquo;{evidence.sourceQuote}&rdquo;</span>
                         {evidence.sourceStart != null && evidence.sourceEnd != null && (
                           <span className="ml-2 font-mono text-slate-500">
@@ -131,9 +172,39 @@ export default function RequirementsSection({
                       </div>
                     )}
 
-                    {evidence.verificationWarning && (
-                      <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" aria-hidden="true" />
+                    {isModified && (
+                      <div className="flex flex-col gap-2 rounded-md border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                          <span>
+                            {item.editReviewed
+                              ? 'Original server evidence remains preserved; user edit marked reviewed by reviewer.'
+                              : 'Original server quotation remains preserved, but your modified requirement text or classification has not been independently re-verified.'}
+                          </span>
+                        </div>
+                        {onToggleEditReviewed && (
+                          <button
+                            type="button"
+                            onClick={() => onToggleEditReviewed(index)}
+                            className="inline-flex shrink-0 items-center gap-1 self-start rounded border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-medium text-amber-900 transition hover:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-700 sm:self-center"
+                          >
+                            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                            {item.editReviewed ? 'Reviewed' : 'Mark edit reviewed'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {evidence.verificationWarning && verificationStatus === 'POSITION_CORRECTED' && (
+                      <div className="flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
+                        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600" aria-hidden="true" />
+                        <span>{evidence.verificationWarning}</span>
+                      </div>
+                    )}
+
+                    {evidence.verificationWarning && verificationStatus !== 'POSITION_CORRECTED' && (
+                      <div className="flex items-start gap-2 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">
+                        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-600" aria-hidden="true" />
                         <span>{evidence.verificationWarning}</span>
                       </div>
                     )}

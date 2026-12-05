@@ -1,6 +1,7 @@
 package com.briefready.backend.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -96,15 +97,19 @@ class RequirementAnalysisServiceTest {
         assertEquals(2, response.counts().confirmed());
         assertEquals(1, response.counts().unclear());
         assertEquals(2, response.counts().verified());
+        assertEquals(1, response.counts().positionCorrected());
         assertEquals(1, response.counts().unverified());
 
-        // Offset discrepancy on "modern" recalculated to [8, 14) with warning
+        // Offset discrepancy on "modern" recalculated to [8, 14) with POSITION_CORRECTED
+        assertEquals(VerificationStatus.POSITION_CORRECTED, response.requirements().get(1).sourceEvidence().verificationStatus());
         assertEquals(8, response.requirements().get(1).sourceEvidence().sourceStart());
         assertEquals(14, response.requirements().get(1).sourceEvidence().sourceEnd());
         assertNotNull(response.requirements().get(1).sourceEvidence().verificationWarning());
 
-        // Fabricated quote marked UNVERIFIED
+        // Fabricated quote marked UNVERIFIED; checklist items stay distinct from AI missing count
         assertEquals(VerificationStatus.UNVERIFIED, response.requirements().get(2).sourceEvidence().verificationStatus());
+        assertEquals(0, response.counts().missing());
+        assertFalse(response.missingInformationChecklist().isEmpty());
         assertTrue(response.brief().confirmedRequirements().contains("Appointment booking"));
         assertEquals("To be confirmed.", response.brief().timelineAndMilestones());
     }

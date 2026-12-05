@@ -4,12 +4,16 @@ import { ListChecks, Plus, Trash2 } from 'lucide-react';
 export default function DeliverablesSection({
   deliverables,
   onToggleDeliverable,
+  onUpdateDeliverableTitle,
   onUpdateDeliverable,
   onUpdateDeliverableStatus,
   onAddDeliverable,
   onRemoveDeliverable,
 }) {
   const [newDescription, setNewDescription] = useState('');
+
+  const confirmedCount = deliverables.filter((d) => d.status === 'Confirmed').length;
+  const proposedCount = deliverables.length - confirmedCount;
 
   const handleAdd = (event) => {
     event.preventDefault();
@@ -27,15 +31,26 @@ export default function DeliverablesSection({
       aria-labelledby="deliverables-heading"
       className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
     >
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-3">
-        <ListChecks className="h-4 w-4 text-slate-700" aria-hidden="true" />
-        <div>
-          <h3 id="deliverables-heading" className="text-base font-semibold text-slate-900">
-            Deliverables Checklist
-          </h3>
-          <p className="text-xs text-slate-600">
-            Review deliverables, edit descriptions and confirmation statuses, mark items complete, or add items.
-          </p>
+      <div className="flex flex-col gap-2 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2">
+          <ListChecks className="h-4 w-4 text-slate-700" aria-hidden="true" />
+          <div>
+            <h3 id="deliverables-heading" className="text-base font-semibold text-slate-900">
+              Deliverables Checklist
+            </h3>
+            <p className="text-xs text-slate-600">
+              Actionable deliverables derived from verified requirements. Edit titles, descriptions, or confirmation
+              status, or mark completed items during review.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">
+            Confirmed: {confirmedCount}
+          </span>
+          <span className="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1 font-medium text-amber-800">
+            To be confirmed: {proposedCount}
+          </span>
         </div>
       </div>
 
@@ -48,24 +63,33 @@ export default function DeliverablesSection({
               key={item.id || idx}
               className="rounded-lg border border-slate-200 bg-slate-50/40 p-3.5"
             >
-              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-                <div className="flex flex-1 items-center gap-3">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start">
+                <div className="flex flex-1 items-start gap-3">
                   <input
                     type="checkbox"
                     aria-label={`Mark deliverable ${item.description} complete`}
                     checked={Boolean(item.completed)}
                     onChange={() => onToggleDeliverable(idx)}
-                    className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
+                    className="mt-2 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                   />
-                  <input
-                    type="text"
-                    aria-label={`Deliverable description ${idx + 1}`}
-                    value={item.description}
-                    onChange={(e) => onUpdateDeliverable(idx, e.target.value)}
-                    className={`flex-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-sm focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${
-                      item.completed ? 'text-slate-400 line-through' : 'text-slate-900'
-                    }`}
-                  />
+                  <div className="flex-1 space-y-1.5">
+                    <input
+                      type="text"
+                      aria-label={`Deliverable title ${idx + 1}`}
+                      value={item.title || item.description}
+                      onChange={(e) => onUpdateDeliverableTitle(idx, e.target.value)}
+                      className={`w-full rounded-md border border-slate-200 bg-white px-2.5 py-1 text-sm font-medium focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${
+                        item.completed ? 'text-slate-400 line-through' : 'text-slate-900'
+                      }`}
+                    />
+                    <input
+                      type="text"
+                      aria-label={`Deliverable description ${idx + 1}`}
+                      value={item.description}
+                      onChange={(e) => onUpdateDeliverable(idx, e.target.value)}
+                      className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-700 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
@@ -86,6 +110,12 @@ export default function DeliverablesSection({
                   {item.userEdited && (
                     <span className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
                       Edited
+                    </span>
+                  )}
+
+                  {item.needsSyncReview && (
+                    <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                      {item.sourceRequirementRemoved ? 'Source requirement removed' : 'Source changed — review'}
                     </span>
                   )}
 

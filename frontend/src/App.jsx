@@ -11,26 +11,13 @@ import EditableBriefSection from './components/EditableBriefSection';
 import GapsAndQuestionsSection from './components/GapsAndQuestionsSection';
 import RequestForm from './components/RequestForm';
 import RequirementsSection from './components/RequirementsSection';
-
-function recalculateCounts(requirements) {
-  let confirmed = 0;
-  let unclear = 0;
-  let missing = 0;
-  let verified = 0;
-  let unverified = 0;
-
-  for (const req of requirements) {
-    if (req.classification === 'CONFIRMED') confirmed++;
-    else if (req.classification === 'UNCLEAR') unclear++;
-    else if (req.classification === 'MISSING') missing++;
-
-    const status = req.sourceEvidence?.verificationStatus;
-    if (status === 'VERIFIED') verified++;
-    else if (status === 'UNVERIFIED') unverified++;
-  }
-
-  return { confirmed, unclear, missing, verified, unverified };
-}
+import {
+  applySynchronisedBrief,
+  computeDerivedBriefFields,
+  normalizeAnalysisState,
+  recalculateCounts,
+  syncDeliverablesFromRequirements,
+} from './utils/stateSync';
 
 export default function App() {
   const [rawText, setRawText] = useState('');
@@ -38,13 +25,44 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [validationError, setValidationError] = useState('');
   const [apiError, setApiError] = useState('');
+  const [originalAnalysis, setOriginalAnalysis] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [editedBriefFields, setEditedBriefFields] = useState({});
+  const [staleBriefFields, setStaleBriefFields] = useState({});
 
   const counts = useMemo(
     () => (analysis ? recalculateCounts(analysis.requirements) : null),
     [analysis]
   );
+
+  const synchroniseState = (nextRequirements, nextQuestions, nextDeliverables, baseEditedFields = editedBriefFields) => {
+    if (!analysis) return;
+    const derived = computeDerivedBriefFields({
+      requirements: nextRequirements,
+      missingChecklist: analysis.missingInformationChecklist,
+      clarificationQuestions: nextQuestions,
+      deliverablesChecklist: nextDeliverables,
+      originalBrief: originalAnalysis?.brief || analysis.brief,
+    });
+    const { brief: nextBrief, staleBriefFields: nextStale } = applySynchronisedBrief(
+      analysis.brief,
+      derived,
+      baseEditedFields,
+      staleBriefFields
+    );
+    setStaleBriefFields(nextStale);
+    setAnalysis((prev) =>
+      prev
+        ? {
+            ...prev,
+            requirements: nextRequirements,
+            clarificationQuestions: nextQuestions,
+            deliverablesChecklist: nextDeliverables,
+            brief: nextBrief,
+          }
+        : prev
+    );
+  };
 
   const handleSubmit = async () => {
     setValidationError('');
@@ -59,14 +77,17 @@ export default function App() {
       return;
     }
 
-    // Clear stale results from any previous request while running new analysis.
+    setOriginalAnalysis(null);
     setAnalysis(null);
     setEditedBriefFields({});
+    setStaleBriefFields({});
     setIsLoading(true);
     try {
       // Pass rawText verbatim without trimming or modifying offsets.
       const result = await analyzeRequest({ rawText, projectType });
-      setAnalysis(result);
+      const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(result);
+      setOriginalAnalysis(snapshot);
+      setAnalysis(currentAnalysis);
     } catch (error) {
       setApiError(error?.message || 'An unexpected error occurred during analysis.');
     } finally {
@@ -82,8 +103,10 @@ export default function App() {
   };
 
   const handleReset = () => {
+    setOriginalAnalysis(null);
     setAnalysis(null);
     setEditedBriefFields({});
+    setStaleBriefFields({});
     setRawText('');
     setProjectType('AUTO_DETECT');
     setValidationError('');
@@ -97,119 +120,182 @@ export default function App() {
   };
 
   const handleUpdateRequirement = (index, newText) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.requirements.map((item, i) =>
-        i === index ? { ...item, requirement: newText, userEdited: true } : item
-      );
-      return { ...prev, requirements: updated };
+    if (!analysis) return;
+    const nextRequirements = analysis.requirements.map((item, i) => {
+      if (i !== index) return item;
+      const textChanged = newText !== item.originalRequirement;
+      return {
+        ...item,
+        requirement: newText,
+        userEditedText: textChanged,
+        userEdited: textChanged || item.userReclassified,
+        editReviewed: false,
+      };
     });
+    const nextDeliverables = syncDeliverablesFromRequirements(analysis.deliverablesChecklist, nextRequirements);
+    synchroniseState(nextRequirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleReclassifyRequirement = (index, newClassification) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.requirements.map((item, i) => {
-        if (i !== index) return item;
-        // Preserve original server classification and Source Integrity Gate verification metadata untouched.
-        return {
-          ...item,
-          originalClassification: item.originalClassification || item.classification,
-          classification: newClassification,
-          userEdited: true,
-        };
-      });
-      return { ...prev, requirements: updated };
+    if (!analysis) return;
+    const nextRequirements = analysis.requirements.map((item, i) => {
+      if (i !== index) return item;
+      const reclassified = newClassification !== (item.originalClassification || item.classification);
+      // Preserve authoritative Source Integrity Gate metadata and original classification immutably.
+      return {
+        ...item,
+        originalClassification: item.originalClassification || item.classification,
+        classification: newClassification,
+        userReclassified: reclassified,
+        userEdited: item.userEditedText || reclassified,
+        editReviewed: false,
+      };
     });
+    const nextDeliverables = syncDeliverablesFromRequirements(analysis.deliverablesChecklist, nextRequirements);
+    synchroniseState(nextRequirements, analysis.clarificationQuestions, nextDeliverables);
+  };
+
+  const handleToggleEditReviewed = (index) => {
+    if (!analysis) return;
+    const nextRequirements = analysis.requirements.map((item, i) =>
+      i === index ? { ...item, editReviewed: !item.editReviewed } : item
+    );
+    synchroniseState(nextRequirements, analysis.clarificationQuestions, analysis.deliverablesChecklist);
   };
 
   const handleRemoveRequirement = (index) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      return { ...prev, requirements: prev.requirements.filter((_, i) => i !== index) };
-    });
+    if (!analysis) return;
+    const nextRequirements = analysis.requirements.filter((_, i) => i !== index);
+    const nextDeliverables = syncDeliverablesFromRequirements(analysis.deliverablesChecklist, nextRequirements);
+    synchroniseState(nextRequirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleUpdateQuestion = (index, newQuestion) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.clarificationQuestions.map((q, i) =>
-        i === index ? { ...q, question: newQuestion, userEdited: true } : q
-      );
-      return { ...prev, clarificationQuestions: updated };
-    });
+    if (!analysis) return;
+    const nextQuestions = analysis.clarificationQuestions.map((q, i) =>
+      i === index ? { ...q, question: newQuestion, userEdited: true } : q
+    );
+    synchroniseState(analysis.requirements, nextQuestions, analysis.deliverablesChecklist);
   };
 
   const handleRemoveQuestion = (index) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        clarificationQuestions: prev.clarificationQuestions.filter((_, i) => i !== index),
-      };
-    });
+    if (!analysis) return;
+    const nextQuestions = analysis.clarificationQuestions.filter((_, i) => i !== index);
+    synchroniseState(analysis.requirements, nextQuestions, analysis.deliverablesChecklist);
   };
 
   const handleUpdateBrief = (fieldName, updatedBrief) => {
     setEditedBriefFields((prev) => ({ ...prev, [fieldName]: true }));
+    setStaleBriefFields((prev) => {
+      if (!prev[fieldName]) return prev;
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
     setAnalysis((prev) => (prev ? { ...prev, brief: updatedBrief } : prev));
   };
 
-  const handleToggleDeliverable = (index) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.deliverablesChecklist.map((item, i) =>
-        i === index ? { ...item, completed: !item.completed, userEdited: true } : item
-      );
-      return { ...prev, deliverablesChecklist: updated };
+  const handleSyncBriefField = (fieldName) => {
+    if (!analysis) return;
+    const derived = computeDerivedBriefFields({
+      requirements: analysis.requirements,
+      missingChecklist: analysis.missingInformationChecklist,
+      clarificationQuestions: analysis.clarificationQuestions,
+      deliverablesChecklist: analysis.deliverablesChecklist,
+      originalBrief: originalAnalysis?.brief || analysis.brief,
     });
+    if (!(fieldName in derived)) return;
+    setEditedBriefFields((prev) => {
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+    setStaleBriefFields((prev) => {
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+    setAnalysis((prev) => (prev ? { ...prev, brief: { ...prev.brief, [fieldName]: derived[fieldName] } } : prev));
+  };
+
+  const handleSyncAllStaleBriefFields = () => {
+    if (!analysis) return;
+    const derived = computeDerivedBriefFields({
+      requirements: analysis.requirements,
+      missingChecklist: analysis.missingInformationChecklist,
+      clarificationQuestions: analysis.clarificationQuestions,
+      deliverablesChecklist: analysis.deliverablesChecklist,
+      originalBrief: originalAnalysis?.brief || analysis.brief,
+    });
+    const staleKeys = Object.keys(staleBriefFields).filter((k) => staleBriefFields[k]);
+    const nextBrief = { ...analysis.brief };
+    const nextEdited = { ...editedBriefFields };
+    for (const key of staleKeys) {
+      if (key in derived) {
+        nextBrief[key] = derived[key];
+        delete nextEdited[key];
+      }
+    }
+    setEditedBriefFields(nextEdited);
+    setStaleBriefFields({});
+    setAnalysis((prev) => (prev ? { ...prev, brief: nextBrief } : prev));
+  };
+
+  const handleToggleDeliverable = (index) => {
+    if (!analysis) return;
+    const nextDeliverables = analysis.deliverablesChecklist.map((item, i) =>
+      i === index ? { ...item, completed: !item.completed, userEdited: true } : item
+    );
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
+  };
+
+  const handleUpdateDeliverableTitle = (index, title) => {
+    if (!analysis) return;
+    const nextDeliverables = analysis.deliverablesChecklist.map((item, i) =>
+      i === index ? { ...item, title, userEdited: true, needsSyncReview: false } : item
+    );
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleUpdateDeliverable = (index, description) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.deliverablesChecklist.map((item, i) =>
-        i === index ? { ...item, title: description, description, userEdited: true } : item
-      );
-      return { ...prev, deliverablesChecklist: updated };
-    });
+    if (!analysis) return;
+    const nextDeliverables = analysis.deliverablesChecklist.map((item, i) =>
+      i === index ? { ...item, description, userEdited: true, needsSyncReview: false } : item
+    );
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleUpdateDeliverableStatus = (index, status) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const updated = prev.deliverablesChecklist.map((item, i) =>
-        i === index ? { ...item, status, userEdited: true } : item
-      );
-      return { ...prev, deliverablesChecklist: updated };
-    });
+    if (!analysis) return;
+    const nextDeliverables = analysis.deliverablesChecklist.map((item, i) =>
+      i === index ? { ...item, status, userEdited: true, needsSyncReview: false } : item
+    );
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleAddDeliverable = (description) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      const nextItem = {
-        id: `del-custom-${Date.now()}`,
-        title: description,
-        description,
-        sourceRequirementOrReason: 'Added by reviewer',
-        status: 'To be confirmed',
-        relatedClarification: null,
-        completed: false,
-        userEdited: true,
-      };
-      return { ...prev, deliverablesChecklist: [...prev.deliverablesChecklist, nextItem] };
-    });
+    if (!analysis) return;
+    const nextItem = {
+      id: `del-custom-${Date.now()}`,
+      title: description,
+      description,
+      sourceRequirementOrReason: 'Added by reviewer',
+      status: 'To be confirmed',
+      relatedClarification: null,
+      completed: false,
+      userEdited: true,
+      userCreated: true,
+      needsSyncReview: false,
+      sourceRequirementRemoved: false,
+    };
+    const nextDeliverables = [...analysis.deliverablesChecklist, nextItem];
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   const handleRemoveDeliverable = (index) => {
-    setAnalysis((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        deliverablesChecklist: prev.deliverablesChecklist.filter((_, i) => i !== index),
-      };
-    });
+    if (!analysis) return;
+    const nextDeliverables = analysis.deliverablesChecklist.filter((_, i) => i !== index);
+    synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   return (
@@ -343,6 +429,10 @@ export default function App() {
                     </div>
                   </dl>
                 )}
+                <p className="mt-2.5 text-[11px] text-slate-500">
+                  Requirement counts reflect current requirements ({analysis.missingInformationChecklist.length}{' '}
+                  additional deterministic project-type checks appear in the checklist below).
+                </p>
               </section>
             </div>
 
@@ -351,6 +441,7 @@ export default function App() {
               counts={counts}
               onUpdateRequirement={handleUpdateRequirement}
               onReclassifyRequirement={handleReclassifyRequirement}
+              onToggleEditReviewed={handleToggleEditReviewed}
               onRemoveRequirement={handleRemoveRequirement}
             />
 
@@ -365,12 +456,16 @@ export default function App() {
             <EditableBriefSection
               brief={analysis.brief}
               editedFields={editedBriefFields}
+              staleFields={staleBriefFields}
               onUpdateBrief={handleUpdateBrief}
+              onSyncField={handleSyncBriefField}
+              onSyncAllStale={handleSyncAllStaleBriefFields}
             />
 
             <DeliverablesSection
               deliverables={analysis.deliverablesChecklist}
               onToggleDeliverable={handleToggleDeliverable}
+              onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
               onUpdateDeliverable={handleUpdateDeliverable}
               onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
               onAddDeliverable={handleAddDeliverable}

@@ -30,8 +30,10 @@ BriefReady converts informal client project requests into structured, reviewable
 | `GEMINI_API_KEY` | Yes (for `/api/analysis`) | `UNSET` | Google AI Studio Gemini API key (server-side only) |
 | `GEMINI_MODEL` | No | `gemini-3.5-flash-lite` | Gemini model identifier |
 | `GEMINI_MAX_TOKENS` | No | `8192` | Maximum model output tokens |
-| `CORS_ALLOWED_ORIGINS` | Yes (in prod) | `http://localhost:5173,http://localhost:4173` | Comma-separated allowed frontend origins |
-| `AI_TIMEOUT_SECONDS` | No | `45` | Timeout for AI provider calls |
+| `CORS_ALLOWED_ORIGINS` | Yes (in prod) | `http://localhost:5173,http://localhost:4173` | Comma-separated allowed frontend origins (must match exact origin without trailing slash) |
+| `AI_TIMEOUT_SECONDS` | No | `45` | Timeout for AI provider calls (cancels timed-out work on timeout) |
+| `ANALYSIS_RATE_LIMIT_PER_MINUTE` | No | `20` | Per-instance per-IP rate limit on `POST /api/analysis` |
+| `ANALYSIS_MAX_CONCURRENT_REQUESTS` | No | `4` | Per-instance concurrent analysis cap on `POST /api/analysis` |
 | `PORT` | Platform-provided | `8080` | HTTP port bound by Spring Boot (`server.port=${PORT:8080}`) |
 
 ### Frontend (`frontend/`)
@@ -104,15 +106,24 @@ npm run build
 ### Backend — Koyeb Web Service (Docker, Free Tier)
 
 1. Create a Web Service connected to `https://github.com/shaikwasimjaffer/BriefReady` (`main` branch).
-2. Set **Builder** to `Dockerfile`, **Dockerfile path** to `backend/Dockerfile`, and **Work directory / build context** to `backend`.
+2. Set **Work directory / build context** to `backend`, **Builder** to `Dockerfile`, and **Dockerfile path** (relative to the `backend` build context) to `Dockerfile`.
 3. Configure **Port**: `8080` and **Health check path**: `/api/health`.
 4. Add environment variables directly in the Koyeb dashboard:
    - `GEMINI_API_KEY` (Secret)
    - `GEMINI_MODEL=gemini-3.5-flash-lite`
    - `AI_TIMEOUT_SECONDS=45`
+   - `ANALYSIS_RATE_LIMIT_PER_MINUTE=20`
+   - `ANALYSIS_MAX_CONCURRENT_REQUESTS=4`
    - `PORT=8080`
    - `CORS_ALLOWED_ORIGINS=https://your-frontend-domain.onrender.com`
-5. Note free-tier limits: Koyeb Free provides 512 MB RAM / 0.1 vCPU (1 free instance per organisation) and scales down to zero after 1 hour of inactivity (~15–40s cold start on first request).
+5. Note architecture and free-tier limits: `AnalysisTrafficGuard` provides per-instance rate limiting and concurrency bounds (not distributed across clustered replicas), and Koyeb Free provides 512 MB RAM / 0.1 vCPU (1 free instance per organisation) and scales down to zero after 1 hour of inactivity (~15–40s cold start on first request).
+
+To verify the Docker build locally from the `backend` build context:
+
+```powershell
+Set-Location "backend"
+docker build -f Dockerfile -t briefready-backend .
+```
 
 ### Frontend — Render Static Site (Free Tier)
 

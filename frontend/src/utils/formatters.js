@@ -1,8 +1,9 @@
 function formatList(items) {
-  if (!items || items.length === 0) {
+  const cleaned = (items || []).map((item) => (typeof item === 'string' ? item.trim() : '')).filter(Boolean);
+  if (cleaned.length === 0) {
     return '- To be confirmed.';
   }
-  return items.map((item) => `- ${item}`).join('\n');
+  return cleaned.map((item) => `- ${item}`).join('\n');
 }
 
 export function formatRequirementsMarkdown(requirements) {
@@ -11,9 +12,14 @@ export function formatRequirementsMarkdown(requirements) {
   }
   const lines = requirements.map((req) => {
     const quote = req.sourceEvidence?.sourceQuote
-      ? ` | Quote: "${req.sourceEvidence.sourceQuote}" [${req.sourceEvidence.sourceStart}..${req.sourceEvidence.sourceEnd})`
+      ? ` | Server Quote: "${req.sourceEvidence.sourceQuote}" [${req.sourceEvidence.sourceStart}..${req.sourceEvidence.sourceEnd})`
       : '';
-    const editedTag = req.userEdited ? ' [Edited]' : '';
+    const isModified = Boolean(req.userEditedText || req.userReclassified || req.userEdited);
+    const editedTag = isModified
+      ? req.editReviewed
+        ? ' [Edited — Reviewed]'
+        : ' [Edited — Verification Pending]'
+      : '';
     return `- [${req.classification}] (${req.sourceEvidence?.verificationStatus || 'UNKNOWN'})${editedTag} ${req.requirement} — ${req.reason || ''}${quote}`;
   });
   return ['# Requirements & Source Verification', '', ...lines].join('\n');
@@ -105,7 +111,7 @@ export function formatFullAnalysisMarkdown(analysis) {
   );
 
   const missingLines = (analysis.missingInformationChecklist || []).map(
-    (m) => `- ${m.topic} [${m.status}]: ${m.reason}`
+    (m) => `- ${m.topic} [${m.decisionCategory || 'CONDITIONAL'} | ${m.status}]: ${m.whyItMatters || m.explanation || ''}`
   );
 
   return [

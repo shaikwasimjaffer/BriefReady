@@ -88,6 +88,7 @@ public class RequirementAnalysisService {
             : aiResult.executiveSummary().trim();
 
         EditableBrief brief = briefAssemblyService.assembleBrief(
+            rawText,
             summary,
             aiResult.draftBrief(),
             verifiedRequirements,
@@ -95,7 +96,11 @@ public class RequirementAnalysisService {
             questions
         );
         List<DeliverableItem> deliverablesChecklist =
-            briefAssemblyService.buildDeliverablesChecklist(brief, verifiedRequirements, questions);
+            briefAssemblyService.buildDeliverablesChecklistFromRequirements(
+                aiResult.draftBrief(),
+                verifiedRequirements,
+                questions
+            );
 
         List<VagueExpressionItem> vagueExpressions = boundVagueExpressions(aiResult.vagueExpressions());
         RequirementCounts counts = computeCounts(verifiedRequirements);
@@ -189,11 +194,15 @@ public class RequirementAnalysisService {
             .filter(r -> r.classification() == RequirementClassification.MISSING)
             .count();
         long verified = requirements.stream()
-            .filter(r -> r.sourceEvidence().verificationStatus() == VerificationStatus.VERIFIED)
+            .filter(r -> r.sourceEvidence().verificationStatus() == VerificationStatus.VERIFIED
+                || r.sourceEvidence().verificationStatus() == VerificationStatus.POSITION_CORRECTED)
+            .count();
+        long positionCorrected = requirements.stream()
+            .filter(r -> r.sourceEvidence().verificationStatus() == VerificationStatus.POSITION_CORRECTED)
             .count();
         long unverified = requirements.stream()
             .filter(r -> r.sourceEvidence().verificationStatus() == VerificationStatus.UNVERIFIED)
             .count();
-        return new RequirementCounts(confirmed, unclear, missing, verified, unverified);
+        return new RequirementCounts(confirmed, unclear, missing, verified, positionCorrected, unverified);
     }
 }

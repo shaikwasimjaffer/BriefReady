@@ -105,11 +105,47 @@ class SourceIntegrityGateServiceTest {
 
         VerifiedRequirement result = service.verifySingle(raw, req);
 
-        assertEquals(VerificationStatus.VERIFIED, result.sourceEvidence().verificationStatus());
+        assertEquals(VerificationStatus.POSITION_CORRECTED, result.sourceEvidence().verificationStatus());
         assertEquals(8, result.sourceEvidence().sourceStart());
         assertEquals(14, result.sourceEvidence().sourceEnd());
         assertNotNull(result.sourceEvidence().verificationWarning());
         assertTrue(result.sourceEvidence().verificationWarning().contains("canonical server positions"));
+    }
+
+    @Test
+    void marksUnverifiableQuoteWithIncorrectOffsetsAsUnverified() {
+        String raw = "Build a modern website quickly.";
+        ExtractedRequirement req = new ExtractedRequirement(
+            "Database",
+            RequirementClassification.CONFIRMED,
+            "PostgreSQL cluster",
+            0,
+            18,
+            "Fabricated requirement"
+        );
+
+        VerifiedRequirement result = service.verifySingle(raw, req);
+
+        assertEquals(VerificationStatus.UNVERIFIED, result.sourceEvidence().verificationStatus());
+        assertNull(result.sourceEvidence().sourceStart());
+        assertNull(result.sourceEvidence().sourceEnd());
+    }
+
+    @Test
+    void rejectsPunctuationMismatchAgainstOriginalText() {
+        String raw = "Need daily workout tracking, calorie monitoring, and weekly reports.";
+        ExtractedRequirement punctuationMismatch = new ExtractedRequirement(
+            "Daily workouts",
+            RequirementClassification.CONFIRMED,
+            "daily workout tracking;", // semicolon instead of comma
+            null,
+            null,
+            "Punctuation altered"
+        );
+
+        VerifiedRequirement result = service.verifySingle(raw, punctuationMismatch);
+
+        assertEquals(VerificationStatus.UNVERIFIED, result.sourceEvidence().verificationStatus());
     }
 
     @Test

@@ -5,6 +5,7 @@ package com.briefready.backend.domain;
  */
 public enum VerificationStatus {
     VERIFIED,
+    POSITION_CORRECTED,
     UNVERIFIED,
     NOT_APPLICABLE
 }
