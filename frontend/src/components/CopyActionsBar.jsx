@@ -55,30 +55,33 @@ export default function CopyActionsBar({ analysis, onReset }) {
   ];
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2.5 shadow-2xs">
+      <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5">
           {actions.map((action) => {
             const isCopied = copiedKey === action.key;
+            const isPrimary = action.key === 'full';
             return (
               <button
                 key={action.key}
                 type="button"
                 onClick={() => handleCopy(action.key, action.getText())}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-slate-900 ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 ${
                   isCopied
-                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
+                    : isPrimary
+                      ? 'border-[#7776D8]/40 bg-[#F0F0FF] text-[#4F4EC0] hover:bg-[#E7E7FF]'
+                      : 'border-[#E5E7EB] bg-white text-[#202939] hover:bg-[#F7F8FC]'
                 }`}
               >
                 {isCopied ? (
                   <>
-                    <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                    <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
                     Copied!
                   </>
                 ) : (
                   <>
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <Copy className="h-3 w-3" aria-hidden="true" />
                     {action.label}
                   </>
                 )}
@@ -90,9 +93,9 @@ export default function CopyActionsBar({ analysis, onReset }) {
         <button
           type="button"
           onClick={onReset}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-slate-900"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start whitespace-nowrap rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1 text-xs font-medium text-[#667085] transition hover:bg-slate-100 hover:text-[#202939] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 lg:self-center"
         >
-          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          <RotateCcw className="h-3 w-3" aria-hidden="true" />
           New Analysis
         </button>
       </div>

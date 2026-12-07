@@ -262,4 +262,105 @@ class QuestionPrioritisationServiceTest {
         long highCount = questions.stream().filter(q -> q.priority() == QuestionPriority.HIGH).count();
         assertTrue(highCount >= 5, "Important HIGH architectural questions must not be dropped prematurely");
     }
+
+    @Test
+    void deduplicatesQuickTimelineAndFeatureOverlapWhilePreservingHostingVsTechStack() {
+        VerifiedRequirement vagueQuick = new VerifiedRequirement(
+            "Website must be built quickly",
+            RequirementClassification.UNCLEAR,
+            new SourceEvidence("quickly", 23, 30, VerificationStatus.VERIFIED, null),
+            "No concrete deadline"
+        );
+        VerifiedRequirement missingAudience = new VerifiedRequirement(
+            "Target users must be defined",
+            RequirementClassification.MISSING,
+            new SourceEvidence(null, null, null, VerificationStatus.NOT_APPLICABLE, null),
+            "Target users omitted"
+        );
+
+        List<AiCandidateQuestion> aiCandidates = List.of(
+            new AiCandidateQuestion("What is the exact target delivery date or timeline?", "Schedule", "Delays planning", "quickly", List.of(ImpactDimension.DELIVERY_TIMELINE)),
+            new AiCandidateQuestion("What measurable criteria define quick delivery?", "Duplicate quick speed", "Schedule unclear", "quickly", List.of(ImpactDimension.DELIVERY_TIMELINE)),
+            new AiCandidateQuestion("What features should be included on the website?", "Scope", "Unknown effort", "Core features", List.of(ImpactDimension.PROJECT_SCOPE)),
+            new AiCandidateQuestion("What functionality should the website have and what should users be able to do?", "Overlapping features", "Unknown scope", "Core features", List.of(ImpactDimension.PROJECT_SCOPE)),
+            new AiCandidateQuestion("Do you have a preferred hosting provider?", "Deployment", "Unknown DNS", "Hosting", List.of(ImpactDimension.DELIVERY_TIMELINE)),
+            new AiCandidateQuestion("Are there any required programming languages or technology stack frameworks?", "Architecture", "Stack open", "Tech stack", List.of(ImpactDimension.TECHNICAL_ARCHITECTURE))
+        );
+
+        List<PrioritisedQuestion> questions = service.prioritise(
+            List.of(vagueQuick, missingAudience),
+            List.of(),
+            aiCandidates
+        );
+
+        // Delivery timeline + quickly duplicates consolidated to 1
+        assertEquals(1, questions.stream().filter(q -> {
+            String lower = q.question().toLowerCase();
+            return lower.contains("timeline") || lower.contains("delivery date") || lower.contains("quick");
+        }).count());
+
+        // Overlapping feature/functionality questions consolidated to 1
+        assertEquals(1, questions.stream().filter(q -> {
+            String lower = q.question().toLowerCase();
+            return lower.contains("features") || lower.contains("functionality") || lower.contains("able to do");
+        }).count());
+
+        // Hosting vs Tech Stack stay preserved as distinct questions
+        assertTrue(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("hosting")));
+        assertTrue(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("technology stack") || q.question().toLowerCase().contains("framework")));
+
+        // Target users covered naturally without broken phrasing or LOW burying
+        PrioritisedQuestion audienceQuestion = questions.stream()
+            .filter(q -> q.question().toLowerCase().contains("audience"))
+            .findFirst()
+            .orElseThrow();
+        assertFalse(audienceQuestion.question().contains("Target users must be defined"));
+        assertNotEquals(QuestionPriority.LOW, audienceQuestion.priority());
+    }
+
+    @Test
+    void splitsCompoundTimelineAndDesignQuestionAndTreatsBasicWebsiteAuthAsConditional() {
+        List<MissingChecklistItem> basicWebsiteChecklist = new MissingInformationChecklistService().evaluate(
+            "Build a modern website quickly.",
+            com.briefready.backend.domain.ProjectType.WEBSITE_WEB_APP,
+            List.of(new VerifiedRequirement(
+                "Build a website",
+                RequirementClassification.CONFIRMED,
+                new SourceEvidence("website", 15, 22, VerificationStatus.VERIFIED, null),
+                "Confirmed product"
+            ))
+        );
+
+        // Compound question combining unrelated timeline and design decisions
+        List<AiCandidateQuestion> aiCandidates = List.of(
+            new AiCandidateQuestion(
+                "What is your target delivery date, and what specific visual style or design preferences do you have in mind for the website?",
+                "Clarifies schedule and visual expectations",
+                "Unclear schedule and design",
+                "modern and quickly",
+                List.of(ImpactDimension.DELIVERY_TIMELINE, ImpactDimension.ACCEPTANCE_CRITERIA)
+            )
+        );
+
+        List<PrioritisedQuestion> questions = service.prioritise(List.of(), basicWebsiteChecklist, aiCandidates);
+
+        // Split cleanly into distinct timeline and design questions (no fused single compound question)
+        assertFalse(questions.stream().anyMatch(q ->
+            q.question().toLowerCase().contains("delivery date") && q.question().toLowerCase().contains("visual")));
+        assertTrue(questions.stream().anyMatch(q ->
+            q.question().toLowerCase().contains("delivery date") && q.question().toLowerCase().contains("milestones")));
+        assertTrue(questions.stream().anyMatch(q ->
+            q.question().toLowerCase().contains("visual references") && q.question().toLowerCase().contains("modern design")));
+
+        // Conditional website authentication must NOT be marked HIGH priority for a basic public site
+        PrioritisedQuestion authQuestion = questions.stream()
+            .filter(q -> q.question().toLowerCase().contains("accounts") || q.question().toLowerCase().contains("strictly public"))
+            .findFirst()
+            .orElseThrow();
+        assertNotEquals(QuestionPriority.HIGH, authQuestion.priority());
+
+        // Content ownership question present without assuming database/CMS
+        assertTrue(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("copy, images, and branding assets")));
+        assertFalse(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("database storage or a content management system")));
+    }
 }

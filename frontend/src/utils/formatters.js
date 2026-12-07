@@ -11,8 +11,11 @@ export function formatRequirementsMarkdown(requirements) {
     return '# Requirements & Source Verification\n\n- None identified.';
   }
   const lines = requirements.map((req) => {
+    const hasRange =
+      req.sourceEvidence?.sourceStart != null && req.sourceEvidence?.sourceEnd != null;
+    const rangeSuffix = hasRange ? ` [${req.sourceEvidence.sourceStart}..${req.sourceEvidence.sourceEnd})` : '';
     const quote = req.sourceEvidence?.sourceQuote
-      ? ` | Server Quote: "${req.sourceEvidence.sourceQuote}" [${req.sourceEvidence.sourceStart}..${req.sourceEvidence.sourceEnd})`
+      ? ` | Server Quote: "${req.sourceEvidence.sourceQuote}"${rangeSuffix}`
       : '';
     const isModified = Boolean(req.userEditedText || req.userReclassified || req.userEdited);
     const editedTag = isModified
@@ -20,7 +23,10 @@ export function formatRequirementsMarkdown(requirements) {
         ? ' [Edited — Reviewed]'
         : ' [Edited — Verification Pending]'
       : '';
-    return `- [${req.classification}] (${req.sourceEvidence?.verificationStatus || 'UNKNOWN'})${editedTag} ${req.requirement} — ${req.reason || ''}${quote}`;
+    const rawStatus = req.sourceEvidence?.verificationStatus || 'UNKNOWN';
+    const verificationLabel = rawStatus === 'NOT_APPLICABLE' ? 'NO QUOTE REQUIRED' : rawStatus;
+    const categoryLabel = req.semanticCategory ? ` [${req.semanticCategory}]` : '';
+    return `- [${req.classification}] (${verificationLabel})${categoryLabel}${editedTag} ${req.requirement} — ${req.reason || ''}${quote}`;
   });
   return ['# Requirements & Source Verification', '', ...lines].join('\n');
 }
@@ -50,7 +56,7 @@ export function formatProjectBriefMarkdown(brief) {
     '## 7. Functional Requirements',
     formatList(brief.functionalRequirements),
     '',
-    '## 8. Non-Functional Requirements',
+    '## 8. Design & Non-Functional Requirements',
     formatList(brief.nonFunctionalRequirements),
     '',
     '## 9. Technical Constraints',
@@ -59,7 +65,7 @@ export function formatProjectBriefMarkdown(brief) {
     '## 10. Deliverables',
     formatList(brief.deliverables),
     '',
-    '## 11. Dependencies',
+    '## 11. Dependencies & Content Responsibilities',
     formatList(brief.dependencies),
     '',
     '## 12. Clarification Questions',
@@ -83,12 +89,15 @@ export function formatDeliverablesMarkdown(deliverablesChecklist) {
   if (!deliverablesChecklist || deliverablesChecklist.length === 0) {
     return '# Deliverables Checklist\n\n- [ ] To be confirmed.';
   }
-  const lines = deliverablesChecklist.map(
-    (item) =>
-      `- [${item.completed ? 'x' : ' '}] ${item.title || item.description} (${item.status || 'To be confirmed'})${
-        item.description && item.title && item.description !== item.title ? `: ${item.description}` : ''
-      }`
-  );
+  const lines = deliverablesChecklist.flatMap((item) => {
+    const header = `- [${item.completed ? 'x' : ' '}] ${item.title || item.description} (${item.status || 'To be confirmed'})${
+      item.description && item.title && item.description !== item.title ? `: ${item.description}` : ''
+    }`;
+    const nested = (item.includedFunctionalFeatures || []).map(
+      (feat) => `  - Confirmed capability: ${feat}`
+    );
+    return [header, ...nested];
+  });
   return ['# Deliverables Checklist', '', ...lines].join('\n');
 }
 

@@ -176,6 +176,98 @@ class BriefAssemblyServiceTest {
         assertFalse(brief.functionalRequirements().contains("The application must support Android and iOS"));
     }
 
+    @Test
+    void separatesWebsiteDeliverableAndObjectiveFromTechnicalConstraintsAndExcludesVagueModifiersFromDeliverables() {
+        String rawText = "Build a modern website quickly.";
+        VerifiedRequirement confirmedWebsite = confirmed("Build a website", "Build a modern website");
+        VerifiedRequirement unclearModern = new VerifiedRequirement(
+            "Website must be modern",
+            RequirementClassification.UNCLEAR,
+            new SourceEvidence("modern", 8, 14, VerificationStatus.VERIFIED, null),
+            "Subjective visual style"
+        );
+        VerifiedRequirement unclearQuickly = new VerifiedRequirement(
+            "Website must be built quickly",
+            RequirementClassification.UNCLEAR,
+            new SourceEvidence("quickly", 23, 30, VerificationStatus.VERIFIED, null),
+            "No measurable deadline"
+        );
+
+        AiDraftBrief aiDraft = new AiDraftBrief(
+            "Client wants a modern website quickly.",
+            "Build a modern website quickly.",
+            "To be confirmed.",
+            List.of("Build a website"),
+            List.of("Website must be modern", "Website must be built quickly"),
+            List.of("Website", "Build a website"), // incorrect LLM technical constraints echo
+            List.of("Website", "Modern design/style", "Quick delivery"), // mixed LLM deliverables
+            List.of(),
+            List.of(),
+            "To be confirmed.",
+            "To be confirmed."
+        );
+
+        List<VerifiedRequirement> reqs = List.of(confirmedWebsite, unclearModern, unclearQuickly);
+        EditableBrief brief = service.assembleBrief(rawText, "Client wants a website.", aiDraft, reqs, List.of(), List.of());
+        List<DeliverableItem> deliverables = service.buildDeliverablesChecklistFromRequirements(aiDraft, reqs, List.of());
+
+        // Test Suite D: Technical Constraints must NOT contain "Build a website" or "Website"
+        assertEquals(List.of(BriefAssemblyService.TO_BE_CONFIRMED), brief.technicalConstraints());
+        assertEquals(List.of(BriefAssemblyService.TO_BE_CONFIRMED), brief.functionalRequirements());
+        assertEquals("Build a website.", brief.projectObjective());
+
+        // Design and timeline remain strictly separated
+        assertTrue(brief.timelineAndMilestones().contains("quick delivery"));
+        assertTrue(brief.timelineAndMilestones().contains(BriefAssemblyService.TO_BE_CONFIRMED));
+        assertFalse(brief.timelineAndMilestones().toLowerCase().contains("modern"));
+
+        assertFalse(brief.nonFunctionalRequirements().stream().anyMatch(n -> n.toLowerCase().contains("quickly")));
+        assertTrue(brief.nonFunctionalRequirements().contains("Modern design is unclear."));
+        assertTrue(brief.nonFunctionalRequirements().contains("Specific visual standards and references are To be confirmed."));
+
+        // Test Suite B: Deliverables contain Website (Confirmed) ONLY, never Modern design or Quick delivery
+        assertEquals(1, deliverables.size());
+        assertEquals("Website", deliverables.get(0).title());
+        assertEquals(BriefAssemblyService.STATUS_CONFIRMED, deliverables.get(0).status());
+        assertFalse(brief.deliverables().stream().anyMatch(d -> d.toLowerCase().contains("modern") || d.toLowerCase().contains("quick")));
+    }
+
+    @Test
+    void separatesPrimaryDeliverableFromFunctionalRequirementsAndExcludesTargetAudienceEverywhere() {
+        // Problem 1 & 2: Mobile app + Students audience + Attendance tracking
+        String mobileRaw = "Develop a mobile application for students with attendance tracking.";
+        List<VerifiedRequirement> mobileReqs = List.of(
+            confirmed("Mobile application", "mobile application"),
+            confirmed("Students", "students"),
+            confirmed("Attendance tracking", "attendance tracking")
+        );
+        EditableBrief mobileBrief = service.assembleBrief(mobileRaw, "Student attendance mobile app", null, mobileReqs, List.of(), List.of());
+        List<DeliverableItem> mobileDeliverables = service.buildDeliverablesChecklistFromRequirements(null, mobileReqs, List.of());
+
+        assertEquals(1, mobileDeliverables.size());
+        assertEquals("Mobile application", mobileDeliverables.get(0).title());
+        assertEquals(List.of("Attendance tracking"), mobileDeliverables.get(0).includedFunctionalFeatures());
+        assertFalse(mobileDeliverables.stream().anyMatch(d -> d.title().toLowerCase().contains("students")));
+        assertEquals("Students", mobileBrief.targetUsers());
+        assertEquals(List.of("Attendance tracking"), mobileBrief.functionalRequirements());
+        assertFalse(mobileBrief.functionalRequirements().contains("Students"));
+
+        // Problem 3: REST API + Employee record management
+        String apiRaw = "Build a REST API for managing employee records.";
+        List<VerifiedRequirement> apiReqs = List.of(
+            confirmed("REST API", "REST API"),
+            confirmed("Managing employee records", "managing employee records")
+        );
+        EditableBrief apiBrief = service.assembleBrief(apiRaw, "Employee REST API", null, apiReqs, List.of(), List.of());
+        List<DeliverableItem> apiDeliverables = service.buildDeliverablesChecklistFromRequirements(null, apiReqs, List.of());
+
+        assertEquals(1, apiDeliverables.size());
+        assertEquals("REST API", apiDeliverables.get(0).title());
+        assertEquals(List.of("Managing employee records"), apiDeliverables.get(0).includedFunctionalFeatures());
+        assertEquals(List.of("Managing employee records"), apiBrief.functionalRequirements());
+        assertEquals(List.of(BriefAssemblyService.TO_BE_CONFIRMED), apiBrief.technicalConstraints());
+    }
+
     private VerifiedRequirement confirmed(String requirement, String quote) {
         return new VerifiedRequirement(
             requirement,

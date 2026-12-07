@@ -7,6 +7,15 @@ public record VerifiedRequirement(
     String requirement,
     RequirementClassification classification,
     SourceEvidence sourceEvidence,
-    String reason
+    String reason,
+    SemanticCategory semanticCategory
 ) {
+    public VerifiedRequirement(
+        String requirement,
+        RequirementClassification classification,
+        SourceEvidence sourceEvidence,
+        String reason
+    ) {
+        this(requirement, classification, sourceEvidence, reason, null);
+    }
 }

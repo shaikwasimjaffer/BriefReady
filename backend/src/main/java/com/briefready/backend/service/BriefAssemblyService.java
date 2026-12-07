@@ -5,11 +5,13 @@ import com.briefready.backend.domain.EditableBrief;
 import com.briefready.backend.domain.MissingChecklistItem;
 import com.briefready.backend.domain.PrioritisedQuestion;
 import com.briefready.backend.domain.RequirementClassification;
+import com.briefready.backend.domain.SemanticCategory;
 import com.briefready.backend.domain.VerificationStatus;
 import com.briefready.backend.domain.VerifiedRequirement;
 import com.briefready.backend.dto.AiExtractionResult.AiDraftBrief;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -41,10 +43,34 @@ public class BriefAssemblyService {
         Pattern.CASE_INSENSITIVE
     );
 
-    private static final Set<String> PLATFORM_TERMS = Set.of(
-        "android", "ios", "mobile platform", "mobile app", "mobile application",
-        "web platform", "web app", "web application", "website", "e-commerce website",
-        "ecommerce website", "rest api", "graphql api", "cross-platform", "platform"
+    private static final Pattern EXPLICIT_OS_OR_STACK_PATTERN = Pattern.compile(
+        "\\b(?:android|ios|iphone|ipad|windows|macos|linux|java|spring(?:\\s+boot)?|react(?:\\s+native)?|angular|vue|next\\.?js|node\\.?js|python|django|flask|kotlin|swift|flutter|typescript|\\.net|golang|rust|php|laravel|ruby|rails|tailwind|postgres(?:ql)?|mysql|mongodb|redis|sqlite|dynamodb|firebase|supabase|aws|azure|gcp|vercel|netlify|heroku|render|koyeb|docker|kubernetes|self[- ]hosted|chrome|safari|firefox|edge|wcag|oauth2?|jwt|sso|saml|stripe|paypal|razorpay|square|adyen|braintree|twilio|sendgrid|mailgun|postmark|openapi|swagger|graphql|grpc|websocket)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern PRODUCT_DELIVERABLE_NOUN_PATTERN = Pattern.compile(
+        "\\b(?:website|web\\s*app(?:lication)?|e-commerce\\s+website|ecommerce\\s+website|web\\s+platform|mobile\\s+app(?:lication)?|mobile\\s+platform|cross-platform\\s+app|rest\\s+api|graphql\\s+api|backend\\s+(?:service|api)|api\\s+service|application|platform)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern TIMELINE_MODIFIER_PATTERN = Pattern.compile(
+        "\\b(?:quickly|quick(?:\\s+delivery|\\s+turnaround)?|fast(?:\\s+delivery)?|asap|urgent|urgently|soon|timely|deadline|timeline|timeframe|schedule|milestones?)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern NON_DELIVERABLE_METADATA_PATTERN = Pattern.compile(
+        "\\b(?:budget|cost|pricing|target\\s+(?:users|audience)|intended\\s+(?:users|audience)|for\\s+(?:students|customers|patients|employees|admins))\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern AUDIENCE_ONLY_REQUIREMENT_PATTERN = Pattern.compile(
+        "^(?:target\\s+(?:audience|users)|intended\\s+(?:audience|users)|audience|users|for)\\b.*",
+        Pattern.CASE_INSENSITIVE
+    );
+
+    private static final Pattern RESPONSIBILITY_PATTERN = Pattern.compile(
+        "\\b(?:client\\s+will\\s+provide|copy\\s+supplied|assets\\s+provided|content\\s+ownership|dependency|dependencies|third-party\\s+service)\\b",
+        Pattern.CASE_INSENSITIVE
     );
 
     private static final Set<String> FUNCTIONAL_ACTION_TERMS = Set.of(
@@ -52,15 +78,15 @@ public class BriefAssemblyService {
         "purchase", "buy", "checkout", "pay", "cart", "order", "manage", "edit",
         "delete", "update", "upload", "download", "send", "receive", "notify",
         "notification", "reminder", "alert", "report", "sync", "authenticate",
-        "login", "register", "borrow", "return", "book", "schedule", "dashboard",
-        "email", "export", "users can", "users should", "customers can", "customers should",
-        "administrators should", "allow users", "allow customers"
+        "login", "register", "registration", "borrow", "return", "book", "schedule",
+        "dashboard", "email", "export", "users can", "users should", "customers can",
+        "customers should", "administrators should", "allow users", "allow customers"
     );
 
-    private static final Set<String> VAGUE_UX_TERMS = Set.of(
+    private static final Set<String> VAGUE_DESIGN_AND_UX_TERMS = Set.of(
         "clean and simple", "clean", "simple", "modern", "user-friendly", "user friendly",
-        "fast", "quickly", "smoothly", "responsive", "mobile-friendly", "powerful",
-        "attractive", "easy to use", "simultaneously"
+        "smoothly", "responsive", "mobile-friendly", "powerful",
+        "attractive", "easy to use", "simultaneously", "aesthetic", "visual", "branding"
     );
 
     private static final Set<String> SPECIFIC_TECH_VENDORS = Set.of(
@@ -75,7 +101,8 @@ public class BriefAssemblyService {
         "customers", "customer", "patients", "patient", "administrators", "administrator",
         "admins", "admin", "freelance photographer", "photographer", "photographers",
         "students", "student", "teachers", "teacher", "buyers", "sellers",
-        "members", "member", "subscribers", "shoppers", "employees", "visitors"
+        "members", "member", "subscribers", "shoppers", "employees", "visitors",
+        "clients", "vendors", "developers", "doctors", "teams"
     );
 
     public EditableBrief assembleBrief(
@@ -116,15 +143,7 @@ public class BriefAssemblyService {
             .map(r -> r.requirement() + " (" + nonBlankOrDefault(r.reason(), TO_BE_CONFIRMED) + ")")
             .toList();
 
-        List<String> missingInformation = new ArrayList<>();
-        requirements.stream()
-            .filter(r -> r.classification() == RequirementClassification.MISSING)
-            .map(VerifiedRequirement::requirement)
-            .forEach(missingInformation::add);
-        missingChecklist.stream()
-            .map(MissingChecklistItem::topic)
-            .filter(topic -> !missingInformation.contains(topic))
-            .forEach(missingInformation::add);
+        List<String> missingInformation = buildDeduplicatedMissingInformation(requirements, missingChecklist);
 
         List<String> openDecisions = buildOpenDecisions(requirements, missingChecklist, verifiedConfirmed);
         List<String> technicalConstraints = buildTechnicalConstraints(aiDraft, verifiedConfirmed, groundingText);
@@ -140,12 +159,14 @@ public class BriefAssemblyService {
             aiDraft != null ? aiDraft.projectOverview() : null,
             nonBlankOrDefault(executiveSummary, TO_BE_CONFIRMED)
         );
-        String objective = nonBlankOrDefault(
+        String objective = buildProjectObjective(
             aiDraft != null ? aiDraft.projectObjective() : null,
-            nonBlankOrDefault(executiveSummary, TO_BE_CONFIRMED)
+            verifiedConfirmed,
+            executiveSummary
         );
         String targetUsers = groundTargetUsers(
             aiDraft != null ? aiDraft.targetUsers() : null,
+            verifiedConfirmed,
             groundingText
         );
 
@@ -172,7 +193,8 @@ public class BriefAssemblyService {
         );
         String timeline = groundTimeline(
             aiDraft != null ? aiDraft.timelineAndMilestones() : null,
-            groundingText
+            groundingText,
+            requirements
         );
 
         return new EditableBrief(
@@ -203,56 +225,119 @@ public class BriefAssemblyService {
         return buildDeliverablesChecklistFromRequirements(null, requirements, questions);
     }
 
+    public SemanticCategory classifySemanticCategory(VerifiedRequirement req) {
+        if (req == null) {
+            return SemanticCategory.MISSING_DECISION;
+        }
+        if (req.classification() == RequirementClassification.MISSING) {
+            return SemanticCategory.MISSING_DECISION;
+        }
+        String text = req.requirement() != null ? req.requirement().trim() : "";
+        String lower = text.toLowerCase(Locale.ROOT);
+        if (isAudienceOnlyRequirement(text)) {
+            return SemanticCategory.TARGET_AUDIENCE;
+        }
+        if (TIMELINE_MODIFIER_PATTERN.matcher(lower).find() && !hasFunctionalAction(lower)) {
+            return SemanticCategory.TIMELINE_REQUIREMENT;
+        }
+        if (VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(lower::contains)
+            && !PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()
+            && !hasFunctionalAction(lower)) {
+            return SemanticCategory.DESIGN_REQUIREMENT;
+        }
+        if (RESPONSIBILITY_PATTERN.matcher(lower).find()) {
+            return SemanticCategory.RESPONSIBILITY_DEPENDENCY;
+        }
+        if (isPlatformConstraintText(text)) {
+            return SemanticCategory.TECHNICAL_CONSTRAINT;
+        }
+        if (isGenericObjectiveOrDeliverableOnly(text)) {
+            return SemanticCategory.PRIMARY_PROJECT_DELIVERABLE;
+        }
+        if (hasFunctionalAction(lower)) {
+            return SemanticCategory.FUNCTIONAL_REQUIREMENT;
+        }
+        if (req.semanticCategory() != null) {
+            return req.semanticCategory();
+        }
+        return PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()
+            ? SemanticCategory.PRIMARY_PROJECT_DELIVERABLE
+            : SemanticCategory.FUNCTIONAL_REQUIREMENT;
+    }
+
     public List<DeliverableItem> buildDeliverablesChecklistFromRequirements(
         AiDraftBrief aiDraft,
         List<VerifiedRequirement> requirements,
         List<PrioritisedQuestion> questions
     ) {
-        List<DeliverableItem> items = new ArrayList<>();
-        int idx = 1;
+        List<VerifiedRequirement> trustedConfirmed = requirements.stream()
+            .filter(r -> r.classification() == RequirementClassification.CONFIRMED && isTrusted(r))
+            .toList();
 
-        for (VerifiedRequirement req : requirements) {
-            if (req.classification() == RequirementClassification.CONFIRMED && isTrusted(req)) {
-                String title = deriveDeliverableTitle(req.requirement());
-                String quote = req.sourceEvidence().sourceQuote();
-                String source = quote != null
-                    ? "Confirmed requirement: \"" + quote + "\""
-                    : "Confirmed requirement: " + req.requirement();
-                String clarification = findMatchingQuestion(req.requirement(), questions);
+        List<VerifiedRequirement> primaryDeliverables = new ArrayList<>();
+        List<String> confirmedFunctionalCapabilities = new ArrayList<>();
 
-                items.add(new DeliverableItem(
-                    "del-" + (idx++),
-                    title,
-                    req.requirement(),
-                    source,
-                    STATUS_CONFIRMED,
-                    clarification,
-                    false
-                ));
-            } else if (req.classification() == RequirementClassification.UNCLEAR && isTrusted(req)) {
-                String title = deriveDeliverableTitle(req.requirement()) + " (Clarification Needed)";
-                String quote = req.sourceEvidence().sourceQuote();
-                String source = quote != null
-                    ? "Unclear request: \"" + quote + "\" — measurable scope to be confirmed."
-                    : "Unclear request requiring client clarification.";
-                String clarification = findMatchingQuestion(req.requirement(), questions);
-
-                items.add(new DeliverableItem(
-                    "del-" + (idx++),
-                    title,
-                    req.requirement() + " — " + STATUS_TO_BE_CONFIRMED,
-                    source,
-                    STATUS_TO_BE_CONFIRMED,
-                    clarification,
-                    false
-                ));
+        for (VerifiedRequirement req : trustedConfirmed) {
+            SemanticCategory category = classifySemanticCategory(req);
+            if (category == SemanticCategory.TARGET_AUDIENCE
+                || category == SemanticCategory.TIMELINE_REQUIREMENT
+                || category == SemanticCategory.DESIGN_REQUIREMENT
+                || category == SemanticCategory.RESPONSIBILITY_DEPENDENCY
+                || isNonDeliverableExpectationText(req.requirement())) {
+                continue;
+            }
+            if (category == SemanticCategory.PRIMARY_PROJECT_DELIVERABLE || isPlatformApplicationFoundation(req.requirement())) {
+                primaryDeliverables.add(req);
+            } else if (category == SemanticCategory.FUNCTIONAL_REQUIREMENT) {
+                confirmedFunctionalCapabilities.add(req.requirement().trim());
             }
         }
 
+        List<DeliverableItem> items = new ArrayList<>();
+        Set<String> seenNormalizedTitles = new LinkedHashSet<>();
+        int idx = 1;
+
+        List<VerifiedRequirement> deliverableSources = !primaryDeliverables.isEmpty()
+            ? primaryDeliverables
+            : trustedConfirmed.stream()
+                .filter(r -> classifySemanticCategory(r) == SemanticCategory.FUNCTIONAL_REQUIREMENT)
+                .toList();
+
+        for (int i = 0; i < deliverableSources.size(); i++) {
+            VerifiedRequirement req = deliverableSources.get(i);
+            String title = deriveDeliverableTitle(req.requirement());
+            String normTitle = title.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ").trim();
+            if (!seenNormalizedTitles.add(normTitle)) {
+                continue;
+            }
+            String quote = req.sourceEvidence().sourceQuote();
+            String source = quote != null
+                ? "Confirmed primary deliverable: \"" + quote + "\""
+                : "Confirmed requirement: " + req.requirement();
+            String clarification = findMatchingQuestion(req.requirement(), questions);
+            List<String> attachedFeatures = (!primaryDeliverables.isEmpty() && items.isEmpty())
+                ? List.copyOf(confirmedFunctionalCapabilities)
+                : List.of();
+
+            items.add(new DeliverableItem(
+                "del-" + (idx++),
+                title,
+                req.requirement(),
+                source,
+                STATUS_CONFIRMED,
+                clarification,
+                false,
+                attachedFeatures
+            ));
+        }
+
         if (items.isEmpty() && aiDraft != null && aiDraft.deliverables() != null) {
+            String groundingText = buildGroundingText("", requirements);
             for (String draft : aiDraft.deliverables()) {
                 if (draft != null && !draft.isBlank() && !TO_BE_CONFIRMED.equalsIgnoreCase(draft.trim())
-                    && !containsUngroundedVendor(draft, buildGroundingText("", requirements))) {
+                    && !containsUngroundedVendor(draft, groundingText)
+                    && !isNonDeliverableExpectationText(draft)
+                    && !isAudienceOnlyRequirement(draft)) {
                     items.add(new DeliverableItem(
                         "del-" + (idx++),
                         draft.trim() + " (Proposed — To be confirmed)",
@@ -281,6 +366,36 @@ public class BriefAssemblyService {
         return items;
     }
 
+    private boolean isPlatformApplicationFoundation(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        return (lower.contains("android") || lower.contains("ios"))
+            && PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()
+            && !hasFunctionalAction(lower);
+    }
+
+    private boolean isNonDeliverableExpectationText(String text) {
+        if (text == null || text.isBlank()) {
+            return true;
+        }
+        if (isAudienceOnlyRequirement(text)) {
+            return true;
+        }
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        if (NON_DELIVERABLE_METADATA_PATTERN.matcher(lower).find()
+            && !PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()) {
+            return true;
+        }
+        if (TIMELINE_MODIFIER_PATTERN.matcher(lower).find()
+            && !hasFunctionalAction(lower)) {
+            return true;
+        }
+        boolean hasDesignTerm = VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(lower::contains);
+        return hasDesignTerm && !PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find() && !hasFunctionalAction(lower);
+    }
+
     private List<String> buildTechnicalConstraints(
         AiDraftBrief aiDraft,
         List<VerifiedRequirement> verifiedConfirmed,
@@ -303,8 +418,12 @@ public class BriefAssemblyService {
                 if (containsUngroundedVendor(trimmed, groundingText)) {
                     continue;
                 }
-                // Keep AI technical constraint only if directly supported by grounding text
-                if (!isItemSupportedInGroundingText(trimmed, groundingText)) {
+                if (isGenericObjectiveOrDeliverableOnly(trimmed) || isNonDeliverableExpectationText(trimmed)) {
+                    continue;
+                }
+                // Keep AI technical constraint only when supported by grounding text AND explicitly technical
+                if (!isItemSupportedInGroundingText(trimmed, groundingText)
+                    || !EXPLICIT_OS_OR_STACK_PATTERN.matcher(trimmed).find()) {
                     continue;
                 }
                 boolean duplicate = constraints.stream()
@@ -321,16 +440,35 @@ public class BriefAssemblyService {
     private List<String> buildFunctionalRequirements(List<VerifiedRequirement> verifiedConfirmed) {
         Set<String> result = new LinkedHashSet<>();
         for (VerifiedRequirement req : verifiedConfirmed) {
-            if (!isPlatformConstraint(req)) {
+            if (!isPlatformConstraint(req)
+                && !isGenericObjectiveOrDeliverableOnly(req.requirement())
+                && !isAudienceOnlyRequirement(req.requirement())) {
                 result.add(req.requirement());
             }
         }
         return result.isEmpty() ? List.of(TO_BE_CONFIRMED) : new ArrayList<>(result);
     }
 
+    private boolean isAudienceOnlyRequirement(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.trim().toLowerCase(Locale.ROOT).replaceAll("\\.$", "").trim();
+        if (AUDIENCE_NOUNS.contains(lower)) {
+            return true;
+        }
+        String strippedPrefix = lower.replaceFirst("^(?:target\\s+(?:audience|users)|intended\\s+(?:audience|users)|audience|users)\\s*[:\\-]\\s*", "");
+        if (AUDIENCE_NOUNS.contains(strippedPrefix)) {
+            return true;
+        }
+        return AUDIENCE_ONLY_REQUIREMENT_PATTERN.matcher(lower).find() && !hasFunctionalAction(lower);
+    }
+
     /**
-     * Identifies requirements specifying the target platform/container without describing
-     * functional user or system actions.
+     * Identifies requirements that specify an explicit technical constraint (target OS such as
+     * Android/iOS, framework, language, database, or hosting) without describing user-facing
+     * functional behaviour. Generic product deliverables like "Build a website" or
+     * "Mobile application" are excluded because they express project objectives, not technical constraints.
      */
     boolean isPlatformConstraint(VerifiedRequirement req) {
         if (req == null || req.requirement() == null) {
@@ -344,12 +482,49 @@ public class BriefAssemblyService {
             return false;
         }
         String lower = text.trim().toLowerCase(Locale.ROOT);
-        boolean mentionsPlatform = PLATFORM_TERMS.stream().anyMatch(lower::contains);
-        if (!mentionsPlatform) {
+        if (!EXPLICIT_OS_OR_STACK_PATTERN.matcher(lower).find()) {
             return false;
         }
-        boolean describesFunctionalAction = FUNCTIONAL_ACTION_TERMS.stream().anyMatch(lower::contains);
-        return !describesFunctionalAction;
+        return !hasFunctionalAction(lower);
+    }
+
+    private boolean isGenericObjectiveOrDeliverableOnly(String text) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String lower = text.trim().toLowerCase(Locale.ROOT);
+        return PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()
+            && !EXPLICIT_OS_OR_STACK_PATTERN.matcher(lower).find()
+            && !hasFunctionalAction(lower);
+    }
+
+    private boolean hasFunctionalAction(String lower) {
+        return FUNCTIONAL_ACTION_TERMS.stream().anyMatch(lower::contains);
+    }
+
+    private String buildProjectObjective(
+        String draftObjective,
+        List<VerifiedRequirement> verifiedConfirmed,
+        String executiveSummary
+    ) {
+        if (draftObjective != null && !draftObjective.isBlank() && !TO_BE_CONFIRMED.equalsIgnoreCase(draftObjective.trim())) {
+            String trimmed = draftObjective.trim();
+            String cleaned = trimmed.replaceAll("\\s+(?:modern|quickly|fast)\\.?$", ".").trim();
+            if (!TIMELINE_MODIFIER_PATTERN.matcher(cleaned).find()
+                && !VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(cleaned.toLowerCase(Locale.ROOT)::contains)) {
+                return cleaned;
+            }
+        }
+        for (VerifiedRequirement req : verifiedConfirmed) {
+            if (isGenericObjectiveOrDeliverableOnly(req.requirement()) || EXPLICIT_OS_OR_STACK_PATTERN.matcher(req.requirement()).find()) {
+                return req.requirement().endsWith(".") ? req.requirement() : req.requirement() + ".";
+            }
+        }
+        if (!verifiedConfirmed.isEmpty()) {
+            String first = verifiedConfirmed.get(0).requirement();
+            return first.endsWith(".") ? first : first + ".";
+        }
+        return nonBlankOrDefault(draftObjective, nonBlankOrDefault(executiveSummary, TO_BE_CONFIRMED));
     }
 
     private List<String> buildNonFunctionalRequirements(
@@ -357,21 +532,30 @@ public class BriefAssemblyService {
         List<String> unclearRequirements,
         String groundingText
     ) {
-        List<String> result = new ArrayList<>();
+        Set<String> result = new LinkedHashSet<>();
+        boolean hasUnclearDesignExpectation = false;
+
         if (aiDraft != null && aiDraft.nonFunctionalRequirements() != null) {
             for (String item : aiDraft.nonFunctionalRequirements()) {
                 if (item == null || item.isBlank() || TO_BE_CONFIRMED.equalsIgnoreCase(item.trim())) {
                     continue;
                 }
                 String trimmed = item.trim();
-                if (containsUngroundedVendor(trimmed, groundingText)) {
+                String lower = trimmed.toLowerCase(Locale.ROOT);
+                if (containsUngroundedVendor(trimmed, groundingText) || TIMELINE_MODIFIER_PATTERN.matcher(lower).find()) {
                     continue;
                 }
-                String lower = trimmed.toLowerCase(Locale.ROOT);
-                boolean containsSubjective = VAGUE_UX_TERMS.stream().anyMatch(lower::contains);
+                boolean containsSubjective = VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(lower::contains);
                 boolean hasConcreteMeasure = MEASURABLE_ACCEPTANCE_PATTERN.matcher(lower).find();
-                if (containsSubjective && !hasConcreteMeasure && !lower.contains("to be confirmed") && !lower.contains("unclear")) {
-                    result.add(trimmed + " (Subjective preference; measurable criteria: To be confirmed.)");
+                if (containsSubjective && !hasConcreteMeasure) {
+                    hasUnclearDesignExpectation = true;
+                    if (lower.contains("modern")) {
+                        result.add("Modern design is unclear.");
+                    } else if (!lower.contains("to be confirmed") && !lower.contains("unclear")) {
+                        result.add(trimmed + " (Unclear — measurable visual/quality criteria: To be confirmed.)");
+                    } else {
+                        result.add(trimmed);
+                    }
                 } else {
                     result.add(trimmed);
                 }
@@ -380,12 +564,21 @@ public class BriefAssemblyService {
         if (result.isEmpty() && !unclearRequirements.isEmpty()) {
             for (String u : unclearRequirements) {
                 String lower = u.toLowerCase(Locale.ROOT);
-                if (VAGUE_UX_TERMS.stream().anyMatch(lower::contains)) {
-                    result.add(u);
+                if (!TIMELINE_MODIFIER_PATTERN.matcher(lower).find()
+                    && VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(lower::contains)) {
+                    hasUnclearDesignExpectation = true;
+                    if (lower.contains("modern")) {
+                        result.add("Modern design is unclear.");
+                    } else {
+                        result.add(u);
+                    }
                 }
             }
         }
-        return result.isEmpty() ? List.of(TO_BE_CONFIRMED) : result;
+        if (hasUnclearDesignExpectation) {
+            result.add("Specific visual standards and references are To be confirmed.");
+        }
+        return result.isEmpty() ? List.of(TO_BE_CONFIRMED) : new ArrayList<>(result);
     }
 
     private List<String> filterConfirmedAndUngroundedAssumptions(
@@ -435,7 +628,16 @@ public class BriefAssemblyService {
         return filtered.isEmpty() ? List.of("None identified beyond unresolved items.") : filtered;
     }
 
-    private String groundTargetUsers(String rawTargetUsers, String groundingText) {
+    private String groundTargetUsers(
+        String rawTargetUsers,
+        List<VerifiedRequirement> verifiedConfirmed,
+        String groundingText
+    ) {
+        for (VerifiedRequirement req : verifiedConfirmed) {
+            if (classifySemanticCategory(req) == SemanticCategory.TARGET_AUDIENCE) {
+                return req.requirement().trim();
+            }
+        }
         if (rawTargetUsers == null || rawTargetUsers.isBlank()
             || TO_BE_CONFIRMED.equalsIgnoreCase(rawTargetUsers.trim())) {
             return TO_BE_CONFIRMED;
@@ -494,14 +696,30 @@ public class BriefAssemblyService {
         return draftCriteria.trim();
     }
 
-    private String groundTimeline(String draftTimeline, String groundingText) {
-        if (draftTimeline == null || draftTimeline.isBlank() || TO_BE_CONFIRMED.equalsIgnoreCase(draftTimeline.trim())) {
-            return TO_BE_CONFIRMED;
+    private String groundTimeline(
+        String draftTimeline,
+        String groundingText,
+        List<VerifiedRequirement> requirements
+    ) {
+        boolean hasExplicitDate = EXPLICIT_TIMELINE_PATTERN.matcher(groundingText).find();
+        if (hasExplicitDate && draftTimeline != null && !draftTimeline.isBlank() && !TO_BE_CONFIRMED.equalsIgnoreCase(draftTimeline.trim())) {
+            return draftTimeline.trim();
         }
-        if (!EXPLICIT_TIMELINE_PATTERN.matcher(groundingText).find()) {
-            return TO_BE_CONFIRMED;
+        boolean hasUnclearSpeedExpectation = requirements != null && requirements.stream()
+            .filter(r -> r.classification() == RequirementClassification.UNCLEAR)
+            .anyMatch(r -> TIMELINE_MODIFIER_PATTERN.matcher(
+                (r.requirement() + " " + safe(r.sourceEvidence() != null ? r.sourceEvidence().sourceQuote() : "")).toLowerCase(Locale.ROOT)
+            ).find());
+        if (hasUnclearSpeedExpectation) {
+            boolean mentionsQuick = requirements.stream()
+                .filter(r -> r.classification() == RequirementClassification.UNCLEAR)
+                .anyMatch(r -> (r.requirement() + " " + safe(r.sourceEvidence() != null ? r.sourceEvidence().sourceQuote() : ""))
+                    .toLowerCase(Locale.ROOT).contains("quick"));
+            return mentionsQuick
+                ? "The client requested quick delivery; actual deadline and delivery milestones are To be confirmed."
+                : "The client stated an unmeasured delivery timeframe; actual deadline and delivery milestones are To be confirmed.";
         }
-        return draftTimeline.trim();
+        return TO_BE_CONFIRMED;
     }
 
     private boolean containsUngroundedVendor(String candidateText, String groundingText) {
@@ -539,23 +757,88 @@ public class BriefAssemblyService {
         return sb.toString();
     }
 
+    private List<String> buildDeduplicatedMissingInformation(
+        List<VerifiedRequirement> requirements,
+        List<MissingChecklistItem> missingChecklist
+    ) {
+        List<String> result = new ArrayList<>();
+        Set<CanonicalDecisionTopic> coveredTopics = EnumSet.noneOf(CanonicalDecisionTopic.class);
+
+        if (missingChecklist != null) {
+            for (MissingChecklistItem item : missingChecklist) {
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(item.topic());
+                if (topic != CanonicalDecisionTopic.OTHER) {
+                    coveredTopics.add(topic);
+                }
+                if (!result.contains(item.topic())) {
+                    result.add(item.topic());
+                }
+            }
+        }
+
+        if (requirements != null) {
+            for (VerifiedRequirement req : requirements) {
+                if (req.classification() != RequirementClassification.MISSING) {
+                    continue;
+                }
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(req.requirement());
+                if (topic != CanonicalDecisionTopic.OTHER && !coveredTopics.add(topic)) {
+                    continue;
+                }
+                boolean nearDuplicate = result.stream().anyMatch(existing -> tokenOverlapRatio(existing, req.requirement()) >= 0.75);
+                if (!nearDuplicate && !result.contains(req.requirement())) {
+                    result.add(req.requirement());
+                }
+            }
+        }
+        return result;
+    }
+
     private List<String> buildOpenDecisions(
         List<VerifiedRequirement> requirements,
         List<MissingChecklistItem> missingChecklist,
         List<VerifiedRequirement> verifiedConfirmed
     ) {
         List<String> openDecisions = new ArrayList<>();
-        requirements.stream()
-            .filter(r -> r.classification() != RequirementClassification.CONFIRMED || !isTrusted(r))
-            .map(r -> r.requirement() + " — " + TO_BE_CONFIRMED)
-            .forEach(openDecisions::add);
+        Set<CanonicalDecisionTopic> coveredMissingTopics = EnumSet.noneOf(CanonicalDecisionTopic.class);
 
-        for (MissingChecklistItem missing : missingChecklist) {
-            boolean duplicatesConfirmed = verifiedConfirmed.stream()
-                .anyMatch(c -> tokenOverlapRatio(c.requirement(), missing.topic()) >= 0.65);
-            String entry = missing.topic() + " — " + TO_BE_CONFIRMED;
-            if (!duplicatesConfirmed && !openDecisions.contains(entry)) {
-                openDecisions.add(entry);
+        if (requirements != null) {
+            requirements.stream()
+                .filter(r -> r.classification() == RequirementClassification.UNCLEAR || !isTrusted(r))
+                .filter(r -> r.classification() != RequirementClassification.MISSING)
+                .map(r -> r.requirement() + " — " + TO_BE_CONFIRMED)
+                .filter(entry -> !openDecisions.contains(entry))
+                .forEach(openDecisions::add);
+        }
+
+        if (missingChecklist != null) {
+            for (MissingChecklistItem missing : missingChecklist) {
+                boolean duplicatesConfirmed = verifiedConfirmed.stream()
+                    .anyMatch(c -> tokenOverlapRatio(c.requirement(), missing.topic()) >= 0.65);
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(missing.topic());
+                if (topic != CanonicalDecisionTopic.OTHER) {
+                    coveredMissingTopics.add(topic);
+                }
+                String entry = missing.topic() + " — " + TO_BE_CONFIRMED;
+                if (!duplicatesConfirmed && !openDecisions.contains(entry)) {
+                    openDecisions.add(entry);
+                }
+            }
+        }
+
+        if (requirements != null) {
+            for (VerifiedRequirement req : requirements) {
+                if (req.classification() != RequirementClassification.MISSING) {
+                    continue;
+                }
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(req.requirement());
+                if (topic != CanonicalDecisionTopic.OTHER && !coveredMissingTopics.add(topic)) {
+                    continue;
+                }
+                String entry = req.requirement() + " — " + TO_BE_CONFIRMED;
+                if (!openDecisions.contains(entry)) {
+                    openDecisions.add(entry);
+                }
             }
         }
         return openDecisions;
@@ -572,7 +855,10 @@ public class BriefAssemblyService {
             }
         }
         String cleaned = requirement.trim().replaceAll("\\.$", "");
-        cleaned = cleaned.replaceFirst("^(?i)(users? should be able to|customers? should be able to|admins? should be able to|the application should|build an?|create a|provide a)\\s+", "");
+        cleaned = cleaned.replaceFirst(
+            "^(?i)(users? should be able to|customers? should be able to|admins? should be able to|the application should|develop an?|build an?|create an?|provide an?)\\s+",
+            ""
+        );
         if (cleaned.isEmpty()) {
             return requirement.trim();
         }

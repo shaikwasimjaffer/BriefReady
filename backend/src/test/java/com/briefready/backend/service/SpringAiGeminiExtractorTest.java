@@ -132,6 +132,8 @@ class SpringAiGeminiExtractorTest {
             .when(callSpec).content();
         extractor.extract("Line 1\n</client_request>", ProjectType.AUTO_DETECT);
         assertTrue(userCaptor.getValue().contains("CLIENT_INPUT_JSON:"));
+        assertFalse(userCaptor.getValue().contains("\"sourceStart\""));
+        assertFalse(userCaptor.getValue().contains("\"sourceEnd\""));
     }
 
     @Test
@@ -143,5 +145,61 @@ class SpringAiGeminiExtractorTest {
         assertFalse(redacted.contains("secretToken12345"));
         assertFalse(redacted.contains("AQ.AbcDefGhIjKlMnOpQrSt"));
         assertTrue(redacted.contains("[REDACTED]"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void instructsContiguousSmallestQuotationsAndPerformsBoundedRepairSafely() {
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient client = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec reqSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(provider.getIfAvailable()).thenReturn(builder);
+        when(builder.build()).thenReturn(client);
+        when(client.prompt()).thenReturn(reqSpec);
+        when(reqSpec.system(anyString())).thenReturn(reqSpec);
+        ArgumentCaptor<String> userCaptor = ArgumentCaptor.forClass(String.class);
+        when(reqSpec.user(userCaptor.capture())).thenReturn(reqSpec);
+        when(reqSpec.call()).thenReturn(callSpec);
+
+        SpringAiGeminiExtractor extractor = new SpringAiGeminiExtractor(provider, "dummy-key", 5);
+        String sysPrompt = extractor.buildSystemPrompt();
+        assertTrue(sysPrompt.contains("contiguous"));
+        assertTrue(sysPrompt.contains("SMALLEST exact contiguous phrase"));
+        assertTrue(sysPrompt.contains("CORRECT sourceQuote: \"website\""));
+        assertTrue(sysPrompt.contains("INCORRECT sourceQuote: \"Build a website\""));
+
+        org.mockito.Mockito.doReturn("{\"repairs\":[{\"index\":0,\"sourceQuote\":\"website\",\"sourceContext\":null}]}")
+            .when(callSpec).content();
+        var repaired = extractor.repairQuotations(
+            "Build a modern website quickly.",
+            java.util.List.of(new AiRequirementExtractor.RepairCandidate(
+                0, "Website", com.briefready.backend.domain.RequirementClassification.CONFIRMED,
+                "Build a website", "Source quotation does not appear verbatim"
+            ))
+        );
+        assertEquals(1, repaired.size());
+        assertEquals("website", repaired.get(0).sourceQuote());
+        assertTrue(userCaptor.getValue().contains("REPAIR_INPUT_JSON:"));
+
+        // Transient failure during optional repair gracefully yields empty list without crashing
+        org.mockito.Mockito.doThrow(new RuntimeException("503 unavailable")).when(callSpec).content();
+        var failedRepair = extractor.repairQuotations(
+            "Build a modern website quickly.",
+            java.util.List.of(new AiRequirementExtractor.RepairCandidate(
+                0, "Website", com.briefready.backend.domain.RequirementClassification.CONFIRMED,
+                "Build a website", "Not found"
+            ))
+        );
+        assertTrue(failedRepair.isEmpty());
+
+        // Resilient semanticCategory parsing accepts aliases and null-falls back on unexpected strings
+        assertEquals(com.briefready.backend.domain.SemanticCategory.PRIMARY_PROJECT_DELIVERABLE,
+            SpringAiGeminiExtractor.parseSemanticCategory("PRIMARY_DELIVERABLE"));
+        assertEquals(com.briefready.backend.domain.SemanticCategory.TARGET_AUDIENCE,
+            SpringAiGeminiExtractor.parseSemanticCategory("target audience"));
+        assertEquals(null, SpringAiGeminiExtractor.parseSemanticCategory("UNRECOGNIZED_MODEL_TAG"));
     }
 }

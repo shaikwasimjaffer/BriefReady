@@ -44,6 +44,15 @@ public class MissingInformationChecklistService {
     private static final Pattern NOTIFICATION_SIGNAL_PATTERN = Pattern.compile(
         "\\b(?:notification|notifications|reminder|reminders|alert|alerts|push|email|emails|confirmation|confirmations)\\b"
     );
+    private static final Pattern AUDIENCE_PATTERN = Pattern.compile(
+        "\\b(?:customers?|patients?|students?|teachers?|employees?|members?|subscribers?|shoppers?|buyers?|sellers?|visitors?|clients?|admins?|administrators?|photographers?|doctors?|developers?|clinics?)\\b"
+    );
+    private static final Pattern ACCOUNT_CONTEXT_PATTERN = Pattern.compile(
+        "\\b(?:user\\s+registration|register|registration|sign\\s*up|signup|login|account|accounts|admin|administrator|administrators|dashboard|dashboards|profile|profiles|private|restricted|portal|member|members|personalised|personalized|role|roles|permission|permissions|shop|store|ecommerce|e-commerce|checkout|order|orders|booking|appointments)\\b"
+    );
+    private static final Pattern DYNAMIC_CONTENT_PATTERN = Pattern.compile(
+        "\\b(?:blog|articles|catalog|catalogue|product|products|inventory|listings|booking|appointments|cms|database|dashboard|search|filter|records|dynamic|user-generated)\\b"
+    );
 
     private static final Pattern PERFORMANCE_SLA_PATTERN = Pattern.compile(
         "\\b(?:\\d+\\s*(?:ms|s|sec|seconds|rps|req/s|requests\\s+per\\s+second|concurrent\\s+users)|99\\.\\d+%|p95|p99|sla)\\b"
@@ -68,9 +77,6 @@ public class MissingInformationChecklistService {
     );
     private static final Set<String> PAYMENT_PROCESSORS = Set.of(
         "stripe", "razorpay", "paypal", "square", "adyen", "braintree"
-    );
-    private static final Set<String> PAYMENT_DETAILS = Set.of(
-        "usd", "inr", "eur", "gbp", "currency", "currencies", "tax", "vat", "gst", "webhook", "refund"
     );
     private static final Set<String> DB_ENGINES = Set.of(
         "postgres", "postgresql", "mysql", "mongodb", "redis", "dynamodb", "sqlite"
@@ -126,13 +132,15 @@ public class MissingInformationChecklistService {
 
         boolean commerceMentioned = COMMERCE_SIGNAL_PATTERN.matcher(signalCorpus).find();
         boolean notificationsMentioned = NOTIFICATION_SIGNAL_PATTERN.matcher(signalCorpus).find();
+        boolean accountContextMentioned = ACCOUNT_CONTEXT_PATTERN.matcher(signalCorpus).find();
+        boolean dynamicContentMentioned = commerceMentioned || accountContextMentioned || DYNAMIC_CONTENT_PATTERN.matcher(signalCorpus).find();
 
         List<MissingChecklistItem> items = new ArrayList<>();
         if (resolvedTypeOrNull == null || resolvedTypeOrNull == ProjectType.AUTO_DETECT) {
             evaluateGenericCoreRules(confirmedText, items);
         } else {
             switch (resolvedTypeOrNull) {
-                case WEBSITE_WEB_APP -> evaluateWebRules(confirmedText, commerceMentioned, notificationsMentioned, items);
+                case WEBSITE_WEB_APP -> evaluateWebRules(confirmedText, commerceMentioned, notificationsMentioned, accountContextMentioned, dynamicContentMentioned, items);
                 case MOBILE_APP -> evaluateMobileRules(confirmedText, notificationsMentioned, items);
                 case API_BACKEND_SERVICE -> evaluateApiRules(confirmedText, items);
                 case AUTO_DETECT -> evaluateGenericCoreRules(confirmedText, items);
@@ -145,6 +153,8 @@ public class MissingInformationChecklistService {
         String confirmed,
         boolean commerceMentioned,
         boolean notificationsMentioned,
+        boolean accountContextMentioned,
+        boolean dynamicContentMentioned,
         List<MissingChecklistItem> items
     ) {
         addIfIncomplete(
@@ -161,14 +171,34 @@ public class MissingInformationChecklistService {
 
         addIfIncomplete(
             items,
+            "web-audience",
+            "Target audience and primary user goals",
+            "Intended end users and what they need to accomplish on the website are not stated.",
+            "Identifies user journeys, copy tone, and functional priorities.",
+            "Target audience",
+            DecisionCategory.CONDITIONAL_DECISION,
+            List.of(ImpactDimension.PROJECT_SCOPE, ImpactDimension.ACCEPTANCE_CRITERIA),
+            evaluateAudience(confirmed)
+        );
+
+        addIfIncomplete(
+            items,
             "web-roles-auth",
             "User roles, authentication, and permission boundaries",
-            "Access control between public visitors, signed-in users, and admins is unspecified.",
-            "Authentication and role separation materially affect architecture and security.",
+            accountContextMentioned
+                ? "Access control between public visitors, signed-in users, and admins is unspecified."
+                : "No user accounts, private content, personalised workflows, or restricted access were indicated; confirm only if login or admin access is needed.",
+            accountContextMentioned
+                ? "Authentication and role separation materially affect architecture and security."
+                : "Determines conditionally whether the website can stay purely public or requires backend authentication.",
             "Access and security",
-            DecisionCategory.IMPORTANT_IMPLEMENTATION_DECISION,
-            List.of(ImpactDimension.TECHNICAL_ARCHITECTURE, ImpactDimension.PROJECT_SCOPE),
-            evaluateWebRolesAuth(confirmed)
+            accountContextMentioned
+                ? DecisionCategory.IMPORTANT_IMPLEMENTATION_DECISION
+                : DecisionCategory.CONDITIONAL_DECISION,
+            accountContextMentioned
+                ? List.of(ImpactDimension.TECHNICAL_ARCHITECTURE, ImpactDimension.PROJECT_SCOPE)
+                : List.of(ImpactDimension.TECHNICAL_ARCHITECTURE),
+            evaluateWebRolesAuth(confirmed, accountContextMentioned)
         );
 
         if (commerceMentioned) {
@@ -185,7 +215,7 @@ public class MissingInformationChecklistService {
             );
         }
 
-        if (notificationsMentioned && (confirmed.contains("email") || confirmed.contains("confirmation"))) {
+        if (notificationsMentioned && (containsPhrase(confirmed, "email") || containsPhrase(confirmed, "confirmation"))) {
             addIfIncomplete(
                 items,
                 "web-email-integration",
@@ -201,22 +231,36 @@ public class MissingInformationChecklistService {
 
         addIfIncomplete(
             items,
-            "web-data-content",
-            "Data storage, content ownership, and media responsibility",
-            "It is unclear where site or catalog content is stored and who supplies copy or images.",
-            "Clarifies database setup and prevents content bottlenecks during delivery.",
-            "Content and data ownership",
+            "web-content-ownership",
+            "Content ownership, copy, and branding assets",
+            "It is not specified who will supply website copy, images, and branding assets.",
+            "Prevents delivery delays waiting for finalized copy, imagery, and branding assets.",
+            "Content and asset responsibilities",
             DecisionCategory.CONDITIONAL_DECISION,
-            List.of(ImpactDimension.TECHNICAL_ARCHITECTURE, ImpactDimension.DELIVERY_TIMELINE),
-            evaluateDataAndContent(confirmed)
+            List.of(ImpactDimension.PROJECT_SCOPE, ImpactDimension.DELIVERY_TIMELINE),
+            evaluateContentOwnership(confirmed)
         );
+
+        if (dynamicContentMentioned) {
+            addIfIncomplete(
+                items,
+                "web-dynamic-storage",
+                "Dynamic content management and data storage",
+                "Dynamic features or frequent updates were indicated without confirming database storage or CMS requirements.",
+                "Determines whether a backend database or CMS is required beyond static pages.",
+                "Dynamic data management",
+                DecisionCategory.CONDITIONAL_DECISION,
+                List.of(ImpactDimension.TECHNICAL_ARCHITECTURE, ImpactDimension.DEVELOPMENT_EFFORT),
+                evaluateDynamicStorage(confirmed)
+            );
+        }
 
         addIfIncomplete(
             items,
             "web-responsive",
             "Target browsers, viewports, and acceptance criteria",
-            "Measurable device support, responsive breakpoints, and sign-off standards have not been defined.",
-            "Establishes objective testing criteria beyond informal terms like mobile-friendly or responsive.",
+            "Measurable device support, responsive breakpoints, and completion criteria have not been defined.",
+            "Establishes objective testing criteria beyond informal terms like modern or mobile-friendly.",
             "Compatibility & acceptance",
             DecisionCategory.CONDITIONAL_DECISION,
             List.of(ImpactDimension.ACCEPTANCE_CRITERIA),
@@ -263,6 +307,18 @@ public class MissingInformationChecklistService {
             DecisionCategory.IMPORTANT_IMPLEMENTATION_DECISION,
             List.of(ImpactDimension.PROJECT_SCOPE, ImpactDimension.DEVELOPMENT_EFFORT),
             evaluateMobileScreens(confirmed)
+        );
+
+        addIfIncomplete(
+            items,
+            "mobile-audience",
+            "Target audience and user roles",
+            "Intended app users and any role distinctions have not been specified.",
+            "Guides screen workflows, permissions, and onboarding expectations.",
+            "Target audience",
+            DecisionCategory.CONDITIONAL_DECISION,
+            List.of(ImpactDimension.PROJECT_SCOPE, ImpactDimension.ACCEPTANCE_CRITERIA),
+            evaluateAudience(confirmed)
         );
 
         addIfIncomplete(
@@ -378,6 +434,48 @@ public class MissingInformationChecklistService {
         );
     }
 
+    /**
+     * Evaluates whether a model-proposed MISSING item is genuinely relevant to the resolved
+     * project type and client request context (removing cross-platform or already-satisfied noise).
+     */
+    public boolean isMissingDecisionRelevant(
+        ProjectType resolvedTypeOrNull,
+        String missingTopic,
+        List<VerifiedRequirement> verifiedRequirements
+    ) {
+        if (missingTopic == null || missingTopic.isBlank()) {
+            return false;
+        }
+        String lower = missingTopic.toLowerCase(Locale.ROOT);
+        String corpus = verifiedRequirements == null ? "" : verifiedRequirements.stream()
+            .filter(r -> r.classification() != RequirementClassification.MISSING)
+            .map(r -> (r.requirement() + " " + safe(r.sourceEvidence() != null ? r.sourceEvidence().sourceQuote() : "")).toLowerCase(Locale.ROOT))
+            .collect(Collectors.joining(" "));
+
+        if (resolvedTypeOrNull == ProjectType.WEBSITE_WEB_APP) {
+            if (containsAny(lower, "play store", "app store", "apk", "aab", "mobile os", "android version", "ios version")) {
+                return false;
+            }
+            boolean commerce = COMMERCE_SIGNAL_PATTERN.matcher(corpus).find();
+            if (!commerce && containsAny(lower, "payment", "checkout", "currency", "shipping")) {
+                return false;
+            }
+        } else if (resolvedTypeOrNull == ProjectType.MOBILE_APP) {
+            boolean commerce = COMMERCE_SIGNAL_PATTERN.matcher(corpus).find();
+            if (!commerce && containsAny(lower, "payment", "checkout", "currency", "shipping")) {
+                return false;
+            }
+            if (containsAny(lower, "sitemap", "browser compatibility")) {
+                return false;
+            }
+        } else if (resolvedTypeOrNull == ProjectType.API_BACKEND_SERVICE) {
+            if (containsAny(lower, "play store", "app store", "mobile os", "browser", "viewport", "branding assets", "visual aesthetic")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private void evaluateGenericCoreRules(String confirmed, List<MissingChecklistItem> items) {
         addIfIncomplete(
             items,
@@ -418,9 +516,15 @@ public class MissingInformationChecklistService {
         );
     }
 
+    private EvaluationOutcome evaluateAudience(String confirmed) {
+        return AUDIENCE_PATTERN.matcher(confirmed).find()
+            ? EvaluationOutcome.complete()
+            : EvaluationOutcome.missing();
+    }
+
     private EvaluationOutcome evaluateMobilePlatforms(String confirmed) {
-        boolean mentionsAndroid = confirmed.contains("android") || confirmed.contains("kotlin");
-        boolean mentionsIos = confirmed.contains("ios") || confirmed.contains("iphone") || confirmed.contains("swift");
+        boolean mentionsAndroid = containsPhrase(confirmed, "android") || containsPhrase(confirmed, "kotlin");
+        boolean mentionsIos = containsPhrase(confirmed, "ios") || containsPhrase(confirmed, "iphone") || containsPhrase(confirmed, "swift");
         boolean mentionsPlatform = mentionsAndroid || mentionsIos || containsAny(confirmed, "flutter", "react native");
         boolean hasOsVersions = OS_VERSION_PATTERN.matcher(confirmed).find();
         boolean hasDeviceTypes = DEVICE_FORM_FACTOR_PATTERN.matcher(confirmed).find();
@@ -517,10 +621,18 @@ public class MissingInformationChecklistService {
         return EvaluationOutcome.missing();
     }
 
-    private EvaluationOutcome evaluateWebRolesAuth(String confirmed) {
+    private EvaluationOutcome evaluateWebRolesAuth(String confirmed, boolean accountContextMentioned) {
         boolean hasAuthScheme = containsSetAny(confirmed, AUTH_MECHANISMS) || containsAny(confirmed, "no authentication", "public only", "no login");
-        boolean hasRoles = containsAny(confirmed, "admin", "administrator", "customer", "member", "moderator", "staff");
+        boolean hasRegistration = containsAny(confirmed, "user registration", "registration", "sign up", "signup");
+        boolean hasRoles = containsAny(
+            confirmed,
+            "admin", "admins", "administrator", "administrators",
+            "customer", "customers", "member", "members", "moderator", "moderators", "staff"
+        );
         if (hasAuthScheme && (hasRoles || containsAny(confirmed, "public only", "no login"))) {
+            return EvaluationOutcome.complete();
+        }
+        if (hasRegistration && !containsAny(confirmed, "admin", "admins", "administrator", "administrators", "moderator", "moderators", "staff")) {
             return EvaluationOutcome.complete();
         }
         if (hasRoles && !hasAuthScheme) {
@@ -533,19 +645,18 @@ public class MissingInformationChecklistService {
                 "Authentication scheme is partially specified, but detailed role permissions remain unconfirmed."
             );
         }
+        if (!accountContextMentioned) {
+            return EvaluationOutcome.partial(
+                "No user accounts, private content, personalised workflows, or restricted access were indicated; confirm only if login or admin access is needed."
+            );
+        }
         return EvaluationOutcome.missing();
     }
 
     private EvaluationOutcome evaluateWebPayments(String confirmed) {
         boolean hasProcessor = containsSetAny(confirmed, PAYMENT_PROCESSORS);
-        boolean hasCheckoutRules = containsSetAny(confirmed, PAYMENT_DETAILS);
-        if (hasProcessor && hasCheckoutRules) {
-            return EvaluationOutcome.complete();
-        }
         if (hasProcessor) {
-            return EvaluationOutcome.partial(
-                "A payment processor is named, but supported currencies, tax calculation, webhooks, and refund rules remain unspecified."
-            );
+            return EvaluationOutcome.complete();
         }
         return EvaluationOutcome.missing();
     }
@@ -564,18 +675,14 @@ public class MissingInformationChecklistService {
         return EvaluationOutcome.missing();
     }
 
-    private EvaluationOutcome evaluateDataAndContent(String confirmed) {
-        boolean hasStorage = containsSetAny(confirmed, DB_ENGINES) || containsAny(confirmed, "cms", "sanity", "contentful", "shopify");
-        boolean hasOwnership = containsAny(confirmed, "client will provide", "copy supplied", "media provided", "images provided");
-        if (hasStorage && hasOwnership) {
-            return EvaluationOutcome.complete();
-        }
-        if (hasStorage) {
-            return EvaluationOutcome.partial(
-                "Storage technology is indicated, but copy/image content ownership and editorial responsibility remain unconfirmed."
-            );
-        }
-        return EvaluationOutcome.missing();
+    private EvaluationOutcome evaluateContentOwnership(String confirmed) {
+        boolean hasOwnership = containsAny(confirmed, "client will provide", "copy supplied", "media provided", "images provided", "branding provided");
+        return hasOwnership ? EvaluationOutcome.complete() : EvaluationOutcome.missing();
+    }
+
+    private EvaluationOutcome evaluateDynamicStorage(String confirmed) {
+        boolean hasStorage = containsSetAny(confirmed, DB_ENGINES) || containsAny(confirmed, "cms", "sanity", "contentful", "shopify", "static only", "no database");
+        return hasStorage ? EvaluationOutcome.complete() : EvaluationOutcome.missing();
     }
 
     private EvaluationOutcome evaluateWebResponsive(String confirmed) {
@@ -592,13 +699,13 @@ public class MissingInformationChecklistService {
 
     private EvaluationOutcome evaluateApiContracts(String confirmed) {
         boolean hasSchemaFormat = containsAny(confirmed, "openapi", "swagger", "json schema", "graphql", "protobuf", "pagination");
-        boolean hasEndpoints = containsAny(confirmed, "endpoint", "search", "borrow", "return", "crud", "rest");
+        boolean hasEndpoints = containsAny(confirmed, "endpoint", "search", "borrow", "return", "crud", "rest", "manage", "managing", "records", "tracking");
         if (hasSchemaFormat && hasEndpoints) {
             return EvaluationOutcome.complete();
         }
         if (hasEndpoints) {
             return EvaluationOutcome.partial(
-                "High-level API operations are described, but exact endpoint paths, payload schemas, pagination, and error formats are undefined."
+                "High-level API operations are described, but exact endpoint paths, input/output payload schemas, pagination, and error formats are undefined."
             );
         }
         return EvaluationOutcome.missing();
@@ -681,7 +788,7 @@ public class MissingInformationChecklistService {
 
     private boolean containsAny(String haystack, String... needles) {
         for (String needle : needles) {
-            if (haystack.contains(needle)) {
+            if (containsPhrase(haystack, needle)) {
                 return true;
             }
         }
@@ -690,15 +797,23 @@ public class MissingInformationChecklistService {
 
     private boolean containsSetAny(String haystack, Set<String> needles) {
         for (String needle : needles) {
-            if (haystack.contains(needle)) {
+            if (containsPhrase(haystack, needle)) {
                 return true;
             }
         }
         return false;
     }
 
+    private boolean containsPhrase(String haystack, String phrase) {
+        if (haystack == null || haystack.isEmpty() || phrase == null || phrase.isEmpty()) {
+            return false;
+        }
+        String pattern = "(?<![a-z0-9])" + Pattern.quote(phrase) + "(?![a-z0-9])";
+        return Pattern.compile(pattern).matcher(haystack).find();
+    }
+
     private long countMatches(String haystack, List<String> terms) {
-        return terms.stream().filter(haystack::contains).count();
+        return terms.stream().filter(t -> containsPhrase(haystack, t)).count();
     }
 
     private String safe(String value) {

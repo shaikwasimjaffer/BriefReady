@@ -16,8 +16,15 @@ import com.briefready.backend.dto.AnalysisRequest;
 import com.briefready.backend.dto.AnalysisResponse;
 import com.briefready.backend.dto.RequirementCounts;
 import com.briefready.backend.dto.RequirementVerificationResponse;
+import com.briefready.backend.service.AiRequirementExtractor.RepairCandidate;
+import com.briefready.backend.service.AiRequirementExtractor.RepairedQuotation;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.stereotype.Service;
 
 /**
@@ -67,15 +74,26 @@ public class RequirementAnalysisService {
         List<ExtractedRequirement> boundedRequirements = boundRequirements(aiResult.requirements());
         RequirementVerificationResponse verification =
             sourceIntegrityGateService.verifyAll(projectRequest, boundedRequirements);
+        verification = repairAndReverifyIfNeeded(projectRequest, boundedRequirements, verification);
         List<VerifiedRequirement> verifiedRequirements = verification.verifiedRequirements();
 
-        ProjectType resolvedEnum = resolveProjectType(requestedType, aiResult.detectedProjectType());
+        ProjectType resolvedEnum = resolveProjectTypeWithFallback(
+            requestedType,
+            aiResult.detectedProjectType(),
+            rawText
+        );
         String resolvedLabel = resolvedEnum != null ? resolvedEnum.displayName() : "Uncertain";
         String confidence = resolveConfidence(requestedType, aiResult.projectTypeConfidence());
         String rationale = resolveRationale(requestedType, resolvedLabel, aiResult.projectTypeRationale());
 
         List<MissingChecklistItem> missingChecklist =
             checklistService.evaluate(rawText, resolvedEnum, verifiedRequirements);
+        verifiedRequirements = filterAndDeduplicateMissingRequirements(
+            resolvedEnum,
+            verifiedRequirements,
+            missingChecklist
+        );
+        verifiedRequirements = enrichSemanticCategories(verifiedRequirements);
 
         List<PrioritisedQuestion> questions = questionPrioritisationService.prioritise(
             verifiedRequirements,
@@ -83,9 +101,11 @@ public class RequirementAnalysisService {
             aiResult.candidateQuestions()
         );
 
-        String summary = (aiResult.executiveSummary() == null || aiResult.executiveSummary().isBlank())
-            ? "To be confirmed."
-            : aiResult.executiveSummary().trim();
+        String summary = resolveExecutiveSummary(
+            aiResult.executiveSummary(),
+            verifiedRequirements,
+            missingChecklist
+        );
 
         EditableBrief brief = briefAssemblyService.assembleBrief(
             rawText,
@@ -144,6 +164,138 @@ public class RequirementAnalysisService {
             .toList();
     }
 
+    private RequirementVerificationResponse repairAndReverifyIfNeeded(
+        ProjectRequest projectRequest,
+        List<ExtractedRequirement> boundedRequirements,
+        RequirementVerificationResponse initialVerification
+    ) {
+        List<VerifiedRequirement> current = initialVerification.verifiedRequirements();
+        List<RepairCandidate> failedCandidates = new ArrayList<>();
+        for (int i = 0; i < boundedRequirements.size() && i < current.size(); i++) {
+            VerifiedRequirement vr = current.get(i);
+            if ((vr.classification() == RequirementClassification.CONFIRMED
+                || vr.classification() == RequirementClassification.UNCLEAR)
+                && vr.sourceEvidence().verificationStatus() == VerificationStatus.UNVERIFIED) {
+                failedCandidates.add(new RepairCandidate(
+                    i,
+                    vr.requirement(),
+                    vr.classification(),
+                    vr.sourceEvidence().sourceQuote(),
+                    vr.sourceEvidence().verificationWarning()
+                ));
+            }
+        }
+        if (failedCandidates.isEmpty()) {
+            return initialVerification;
+        }
+
+        List<RepairedQuotation> repairs = aiExtractor.repairQuotations(projectRequest.rawText(), failedCandidates);
+        if (repairs == null || repairs.isEmpty()) {
+            return initialVerification;
+        }
+
+        Map<Integer, RepairedQuotation> repairByIndex = new HashMap<>();
+        for (RepairedQuotation r : repairs) {
+            if (r != null && r.sourceQuote() != null && !r.sourceQuote().isBlank()) {
+                repairByIndex.putIfAbsent(r.index(), r);
+            }
+        }
+        if (repairByIndex.isEmpty()) {
+            return initialVerification;
+        }
+
+        List<ExtractedRequirement> updatedCandidates = new ArrayList<>(boundedRequirements);
+        boolean anyUpdated = false;
+        for (RepairCandidate failed : failedCandidates) {
+            RepairedQuotation repair = repairByIndex.get(failed.index());
+            if (repair != null) {
+                ExtractedRequirement orig = updatedCandidates.get(failed.index());
+                updatedCandidates.set(failed.index(), new ExtractedRequirement(
+                    orig.requirement(),
+                    orig.classification(),
+                    repair.sourceQuote(),
+                    null,
+                    null,
+                    orig.reason(),
+                    repair.sourceContext(),
+                    orig.semanticCategory()
+                ));
+                anyUpdated = true;
+            }
+        }
+        if (!anyUpdated) {
+            return initialVerification;
+        }
+        return sourceIntegrityGateService.verifyAll(projectRequest, updatedCandidates);
+    }
+
+    private List<VerifiedRequirement> filterAndDeduplicateMissingRequirements(
+        ProjectType resolvedType,
+        List<VerifiedRequirement> verifiedRequirements,
+        List<MissingChecklistItem> missingChecklist
+    ) {
+        Set<CanonicalDecisionTopic> coveredTopics = EnumSet.noneOf(CanonicalDecisionTopic.class);
+        if (missingChecklist != null) {
+            for (MissingChecklistItem item : missingChecklist) {
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(item.topic());
+                if (topic != CanonicalDecisionTopic.OTHER) {
+                    coveredTopics.add(topic);
+                }
+            }
+        }
+        List<VerifiedRequirement> deduplicated = new ArrayList<>();
+        for (VerifiedRequirement req : verifiedRequirements) {
+            if (req.classification() == RequirementClassification.MISSING) {
+                if (!checklistService.isMissingDecisionRelevant(resolvedType, req.requirement(), verifiedRequirements)) {
+                    continue;
+                }
+                CanonicalDecisionTopic topic = CanonicalDecisionTopic.classify(req.requirement());
+                if (topic != CanonicalDecisionTopic.OTHER && !coveredTopics.add(topic)) {
+                    continue;
+                }
+            }
+            deduplicated.add(req);
+        }
+        return deduplicated;
+    }
+
+    private List<VerifiedRequirement> enrichSemanticCategories(List<VerifiedRequirement> requirements) {
+        return requirements.stream()
+            .map(req -> new VerifiedRequirement(
+                req.requirement(),
+                req.classification(),
+                req.sourceEvidence(),
+                req.reason(),
+                briefAssemblyService.classifySemanticCategory(req)
+            ))
+            .toList();
+    }
+
+    private String resolveExecutiveSummary(
+        String aiSummary,
+        List<VerifiedRequirement> verifiedRequirements,
+        List<MissingChecklistItem> missingChecklist
+    ) {
+        if (aiSummary != null && !aiSummary.isBlank()) {
+            return aiSummary.trim();
+        }
+        long confirmedCount = verifiedRequirements.stream()
+            .filter(r -> r.classification() == RequirementClassification.CONFIRMED)
+            .count();
+        long unclearCount = verifiedRequirements.stream()
+            .filter(r -> r.classification() == RequirementClassification.UNCLEAR)
+            .count();
+        if (confirmedCount == 0 && unclearCount == 0 && missingChecklist.isEmpty()) {
+            return "To be confirmed.";
+        }
+        return String.format(
+            "Analysis identified %d confirmed requirement(s), %d unclear expectation(s) requiring clarification, and %d missing project decision(s).",
+            confirmedCount,
+            unclearCount,
+            missingChecklist.size()
+        );
+    }
+
     private ProjectType resolveProjectType(ProjectType requestedType, String detected) {
         if (requestedType != ProjectType.AUTO_DETECT) {
             return requestedType;
@@ -158,6 +310,31 @@ public class RequirementAnalysisService {
             case "API_BACKEND_SERVICE", "API", "BACKEND" -> ProjectType.API_BACKEND_SERVICE;
             default -> null;
         };
+    }
+
+    private ProjectType resolveProjectTypeWithFallback(
+        ProjectType requestedType,
+        String detected,
+        String rawText
+    ) {
+        ProjectType resolved = resolveProjectType(requestedType, detected);
+        if (resolved != null || requestedType != ProjectType.AUTO_DETECT || rawText == null) {
+            return resolved;
+        }
+        String lower = rawText.toLowerCase(Locale.ROOT);
+        boolean web = lower.contains("website") || lower.contains("web app") || lower.contains("e-commerce") || lower.contains("ecommerce");
+        boolean mobile = lower.contains("mobile app") || lower.contains("mobile application") || lower.contains("android") || lower.contains("ios");
+        boolean api = lower.contains("rest api") || lower.contains("backend service") || lower.contains("backend api");
+        if (api && !web && !mobile) {
+            return ProjectType.API_BACKEND_SERVICE;
+        }
+        if (mobile && !web) {
+            return ProjectType.MOBILE_APP;
+        }
+        if (web && !mobile) {
+            return ProjectType.WEBSITE_WEB_APP;
+        }
+        return null;
     }
 
     private String resolveConfidence(ProjectType requestedType, String aiConfidence) {

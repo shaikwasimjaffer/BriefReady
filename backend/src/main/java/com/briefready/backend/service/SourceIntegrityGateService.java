@@ -62,7 +62,8 @@ public class SourceIntegrityGateService {
             requirement.requirement(),
             requirement.classification(),
             evidence,
-            requirement.reason()
+            requirement.reason(),
+            requirement.semanticCategory()
         );
     }
 
@@ -114,13 +115,47 @@ public class SourceIntegrityGateService {
             return new SourceEvidence(quote, canonicalStart, canonicalEnd, VerificationStatus.VERIFIED, null);
         }
 
+        // Case 3: Repeated quotation — never guess an arbitrary occurrence.
+        // Only resolve when no contradictory offsets exist and sourceContext uniquely identifies one occurrence.
+        boolean suppliedInaccurate = hasBothPositions || hasPartialPosition;
+        if (!suppliedInaccurate) {
+            Integer disambiguatedStart = resolveByUniqueContext(rawText, quote, requirement.sourceContext());
+            if (disambiguatedStart != null) {
+                return new SourceEvidence(
+                    quote,
+                    disambiguatedStart,
+                    disambiguatedStart + quote.length(),
+                    VerificationStatus.VERIFIED,
+                    null
+                );
+            }
+        }
+
         return new SourceEvidence(
             quote,
             null,
             null,
             VerificationStatus.UNVERIFIED,
-            "Source quotation appears multiple times in the original request and supplied positions could not disambiguate the match."
+            "Source quotation appears multiple times in the original request and context could not disambiguate the match; human review required."
         );
+    }
+
+    private Integer resolveByUniqueContext(String rawText, String quote, String sourceContext) {
+        if (sourceContext == null || sourceContext.isBlank() || sourceContext.length() <= quote.length()) {
+            return null;
+        }
+        List<Integer> contextOccurrences = findOccurrences(rawText, sourceContext);
+        if (contextOccurrences.size() != 1) {
+            return null;
+        }
+        List<Integer> quoteWithinContext = findOccurrences(sourceContext, quote);
+        if (quoteWithinContext.size() != 1) {
+            return null;
+        }
+        int candidateStart = contextOccurrences.get(0) + quoteWithinContext.get(0);
+        return isValidSpan(rawText, quote, candidateStart, candidateStart + quote.length())
+            ? candidateStart
+            : null;
     }
 
     private boolean isValidSpan(String rawText, String quote, int start, int end) {

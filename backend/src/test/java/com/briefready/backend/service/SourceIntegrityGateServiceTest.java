@@ -268,4 +268,58 @@ class SourceIntegrityGateServiceTest {
         VerifiedRequirement mismatchResult = service.verifySingle(raw, whitespaceMismatch);
         assertEquals(VerificationStatus.UNVERIFIED, mismatchResult.sourceEvidence().verificationStatus());
     }
+
+    @Test
+    void handlesEmojiSurrogatePairsNonEnglishTextAndRepeatedQuoteContextDisambiguation() {
+        // Surrogate-pair emoji 🚀 occupies 2 UTF-16 code units (matching JavaScript String.length)
+        String emojiRaw = "Launch 🚀 website for Café 東京.";
+        String cafeQuote = "Café 東京";
+        int expectedStart = emojiRaw.indexOf(cafeQuote);
+        int expectedEnd = expectedStart + cafeQuote.length();
+
+        VerifiedRequirement unicodeVerified = service.verifySingle(
+            emojiRaw,
+            new ExtractedRequirement("Multilingual branding", RequirementClassification.CONFIRMED, cafeQuote, null, null, "Stated verbatim")
+        );
+        assertEquals(VerificationStatus.VERIFIED, unicodeVerified.sourceEvidence().verificationStatus());
+        assertEquals(expectedStart, unicodeVerified.sourceEvidence().sourceStart());
+        assertEquals(expectedEnd, unicodeVerified.sourceEvidence().sourceEnd());
+        assertEquals(cafeQuote, emojiRaw.substring(expectedStart, expectedEnd));
+
+        // Non-English client request
+        String spanishRaw = "Construir un sitio web rápido para reservas médicas.";
+        VerifiedRequirement spanishVerified = service.verifySingle(
+            spanishRaw,
+            new ExtractedRequirement("Online reservations", RequirementClassification.CONFIRMED, "reservas médicas", null, null, "Explicitly stated")
+        );
+        assertEquals(VerificationStatus.VERIFIED, spanishVerified.sourceEvidence().verificationStatus());
+        assertEquals(spanishRaw.indexOf("reservas médicas"), spanishVerified.sourceEvidence().sourceStart());
+
+        // Repeated quotation resolved ONLY when sourceContext uniquely targets one occurrence
+        String repeatedRaw = "Need a fast website and a fast dashboard.";
+        int secondFastStart = repeatedRaw.indexOf("fast dashboard");
+        VerifiedRequirement disambiguated = service.verifySingle(
+            repeatedRaw,
+            new ExtractedRequirement("Dashboard speed", RequirementClassification.UNCLEAR, "fast", null, null, "No metric", "a fast dashboard")
+        );
+        assertEquals(VerificationStatus.VERIFIED, disambiguated.sourceEvidence().verificationStatus());
+        assertEquals(secondFastStart, disambiguated.sourceEvidence().sourceStart());
+        assertEquals(secondFastStart + 4, disambiguated.sourceEvidence().sourceEnd());
+
+        // Repeated quotation with non-unique context remains UNVERIFIED
+        VerifiedRequirement stillAmbiguous = service.verifySingle(
+            repeatedRaw,
+            new ExtractedRequirement("Speed", RequirementClassification.UNCLEAR, "fast", null, null, "No metric", "fast")
+        );
+        assertEquals(VerificationStatus.UNVERIFIED, stillAmbiguous.sourceEvidence().verificationStatus());
+        assertNull(stillAmbiguous.sourceEvidence().sourceStart());
+
+        // Non-contiguous quote skipping middle words stays strictly UNVERIFIED (no fuzzy acceptance)
+        VerifiedRequirement skippedWord = service.verifySingle(
+            "Build a modern website quickly.",
+            new ExtractedRequirement("Website", RequirementClassification.CONFIRMED, "Build a website", null, null, "Deliverable")
+        );
+        assertEquals(VerificationStatus.UNVERIFIED, skippedWord.sourceEvidence().verificationStatus());
+        assertNull(skippedWord.sourceEvidence().sourceStart());
+    }
 }

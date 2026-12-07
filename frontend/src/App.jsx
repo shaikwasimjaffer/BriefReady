@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FileCheck2, Info, ShieldCheck } from 'lucide-react';
+import { Info } from 'lucide-react';
 import {
   analyzeRequest,
   MAX_REQUEST_LENGTH,
@@ -8,9 +8,13 @@ import {
 import CopyActionsBar from './components/CopyActionsBar';
 import DeliverablesSection from './components/DeliverablesSection';
 import EditableBriefSection from './components/EditableBriefSection';
+import ExecutiveSummaryPanel from './components/ExecutiveSummaryPanel';
 import GapsAndQuestionsSection from './components/GapsAndQuestionsSection';
+import PropertiesPanel from './components/PropertiesPanel';
 import RequestForm from './components/RequestForm';
 import RequirementsSection from './components/RequirementsSection';
+import Sidebar from './components/Sidebar';
+import WorkspaceHeader from './components/WorkspaceHeader';
 import {
   applySynchronisedBrief,
   computeDerivedBriefFields,
@@ -30,10 +34,25 @@ export default function App() {
   const [editedBriefFields, setEditedBriefFields] = useState({});
   const [staleBriefFields, setStaleBriefFields] = useState({});
 
+  const [activeSection, setActiveSection] = useState('overview');
+  const [selectedItem, setSelectedItem] = useState(null);
+  const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
+  const [isInspectorOpen, setIsInspectorOpen] = useState(false);
+
   const counts = useMemo(
     () => (analysis ? recalculateCounts(analysis.requirements) : null),
     [analysis]
   );
+
+  const highlightedSpan = useMemo(() => {
+    if (
+      selectedItem?.type === 'requirement' &&
+      analysis?.requirements?.[selectedItem.index]?.sourceEvidence
+    ) {
+      return analysis.requirements[selectedItem.index].sourceEvidence;
+    }
+    return null;
+  }, [analysis, selectedItem]);
 
   const synchroniseState = (nextRequirements, nextQuestions, nextDeliverables, baseEditedFields = editedBriefFields) => {
     if (!analysis) return;
@@ -81,6 +100,8 @@ export default function App() {
     setAnalysis(null);
     setEditedBriefFields({});
     setStaleBriefFields({});
+    setSelectedItem(null);
+    setActiveSection('overview');
     setIsLoading(true);
     try {
       // Pass rawText verbatim without trimming or modifying offsets.
@@ -107,16 +128,42 @@ export default function App() {
     setAnalysis(null);
     setEditedBriefFields({});
     setStaleBriefFields({});
+    setSelectedItem(null);
+    setActiveSection('overview');
+    setIsInspectorOpen(false);
     setRawText('');
     setProjectType('AUTO_DETECT');
     setValidationError('');
     setApiError('');
+    if (typeof document !== 'undefined') {
+      document.getElementById('client-request-textarea')?.focus();
+    }
   };
 
   const handleLoadSample = () => {
     setRawText(SAMPLE_CLIENT_REQUEST);
     setValidationError('');
     setApiError('');
+  };
+
+  const handleNavigateSection = (sectionId, elementId) => {
+    setActiveSection(sectionId);
+    if (sectionId === 'overview') {
+      setSelectedItem(null);
+    }
+    if (typeof document !== 'undefined') {
+      document.getElementById(elementId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const handleSelectItem = (type, index, openDrawer = false) => {
+    setSelectedItem({ type, index });
+    if (type === 'requirement') setActiveSection('requirements');
+    if (type === 'question') setActiveSection('questions');
+    if (type === 'deliverable') setActiveSection('deliverables');
+    if (openDrawer && typeof window !== 'undefined' && window.innerWidth < 1280) {
+      setIsInspectorOpen(true);
+    }
   };
 
   const handleUpdateRequirement = (index, newText) => {
@@ -165,6 +212,10 @@ export default function App() {
 
   const handleRemoveRequirement = (index) => {
     if (!analysis) return;
+    if (selectedItem?.type === 'requirement') {
+      if (selectedItem.index === index) setSelectedItem(null);
+      else if (selectedItem.index > index) setSelectedItem({ type: 'requirement', index: selectedItem.index - 1 });
+    }
     const nextRequirements = analysis.requirements.filter((_, i) => i !== index);
     const nextDeliverables = syncDeliverablesFromRequirements(analysis.deliverablesChecklist, nextRequirements);
     synchroniseState(nextRequirements, analysis.clarificationQuestions, nextDeliverables);
@@ -180,6 +231,10 @@ export default function App() {
 
   const handleRemoveQuestion = (index) => {
     if (!analysis) return;
+    if (selectedItem?.type === 'question') {
+      if (selectedItem.index === index) setSelectedItem(null);
+      else if (selectedItem.index > index) setSelectedItem({ type: 'question', index: selectedItem.index - 1 });
+    }
     const nextQuestions = analysis.clarificationQuestions.filter((_, i) => i !== index);
     synchroniseState(analysis.requirements, nextQuestions, analysis.deliverablesChecklist);
   };
@@ -283,6 +338,7 @@ export default function App() {
       status: 'To be confirmed',
       relatedClarification: null,
       completed: false,
+      includedFunctionalFeatures: [],
       userEdited: true,
       userCreated: true,
       needsSyncReview: false,
@@ -294,186 +350,177 @@ export default function App() {
 
   const handleRemoveDeliverable = (index) => {
     if (!analysis) return;
+    if (selectedItem?.type === 'deliverable') {
+      if (selectedItem.index === index) setSelectedItem(null);
+      else if (selectedItem.index > index) setSelectedItem({ type: 'deliverable', index: selectedItem.index - 1 });
+    }
     const nextDeliverables = analysis.deliverablesChecklist.filter((_, i) => i !== index);
     synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 text-white">
-              <FileCheck2 className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-slate-900">BriefReady</h1>
-              <p className="text-xs text-slate-600">
-                Evidence-grounded project requirement review for freelancers and small teams
-              </p>
-            </div>
-          </div>
+    <div className="min-h-screen bg-[#F7F8FC] text-[#202939] lg:flex">
+      <Sidebar
+        hasAnalysis={Boolean(analysis)}
+        activeSection={activeSection}
+        counts={counts}
+        missingCount={analysis?.missingInformationChecklist?.length ?? null}
+        questionsCount={analysis?.clarificationQuestions?.length ?? null}
+        deliverablesCount={analysis?.deliverablesChecklist?.length ?? null}
+        onNavigate={handleNavigateSection}
+        onNewAnalysis={handleReset}
+        isMobileOpen={isMobileNavOpen}
+        onCloseMobile={() => setIsMobileNavOpen(false)}
+      />
 
-          <div className="flex items-center gap-2 text-xs text-slate-600">
-            <ShieldCheck className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-            <span>Stateless &bull; Source Integrity Gate</span>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <RequestForm
-          rawText={rawText}
-          onRawTextChange={(val) => {
-            setRawText(val);
-            if (validationError) setValidationError('');
-          }}
-          projectType={projectType}
-          onProjectTypeChange={setProjectType}
-          onSubmit={handleSubmit}
-          onClear={handleClear}
-          onLoadSample={handleLoadSample}
-          isLoading={isLoading}
-          validationError={validationError}
-          apiError={apiError}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <WorkspaceHeader
+          analysis={analysis}
+          onOpenMobileNav={() => setIsMobileNavOpen(true)}
+          onOpenInspector={() => setIsInspectorOpen(true)}
+          onReset={handleReset}
         />
 
-        {!analysis && !isLoading && (
-          <section
-            aria-label="How BriefReady works"
-            className="grid grid-cols-1 gap-4 sm:grid-cols-3"
-          >
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">1. Provide Request</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">Paste client message verbatim</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Keep the client&apos;s exact wording intact so every confirmed or unclear claim can be checked against
-                the original text.
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">2. Verify Evidence</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">Deterministic Source Integrity Gate</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Separates Confirmed, Unclear, and Missing requirements, checks exact quotations, and flags gaps by
-                project type.
-              </p>
-            </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">3. Review &amp; Copy</p>
-              <p className="mt-1 text-sm font-medium text-slate-900">Edit brief, questions &amp; deliverables</p>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Refine prioritised client questions, edit the 15-section brief, manage deliverables, and copy results to
-                clipboard.
-              </p>
-            </div>
-          </section>
-        )}
+        <div className="flex min-w-0 flex-1">
+          <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-5 lg:p-6">
+            <RequestForm
+              rawText={rawText}
+              onRawTextChange={(val) => {
+                setRawText(val);
+                if (validationError) setValidationError('');
+              }}
+              projectType={projectType}
+              onProjectTypeChange={setProjectType}
+              onSubmit={handleSubmit}
+              onClear={handleClear}
+              onLoadSample={handleLoadSample}
+              isLoading={isLoading}
+              validationError={validationError}
+              apiError={apiError}
+            />
 
-        {analysis && (
-          <div className="space-y-6" aria-live="polite">
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950">
-              <div className="flex items-start gap-2.5">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
-                <p>
-                  {analysis.humanReviewNotice ||
-                    'Human review required: Review and edit all extracted findings, classifications, and brief fields before sharing with a client.'}
-                </p>
+            {!analysis && !isLoading && (
+              <section
+                aria-label="How BriefReady works"
+                className="grid grid-cols-1 divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white shadow-2xs md:grid-cols-3 md:divide-x md:divide-y-0"
+              >
+                <div className="p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">1. Capture Input</p>
+                  <p className="mt-1 text-xs font-semibold text-[#202939]">Preserve verbatim client text</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                    Keep the client&apos;s exact wording untouched so every confirmed or unclear finding maps back to real
+                    source positions.
+                  </p>
+                </div>
+                <div className="p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">2. Verify Evidence</p>
+                  <p className="mt-1 text-xs font-semibold text-[#202939]">Deterministic Source Integrity Gate</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                    Separates Confirmed, Unclear, and Missing requirements, checks exact quotations, and flags context
+                    gaps.
+                  </p>
+                </div>
+                <div className="p-4">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">3. Review &amp; Export</p>
+                  <p className="mt-1 text-xs font-semibold text-[#202939]">Inspect properties, brief &amp; deliverables</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                    Refine prioritised questions, edit the 15-section brief, manage deliverables, and copy outputs cleanly.
+                  </p>
+                </div>
+              </section>
+            )}
+
+            {analysis && (
+              <div className="space-y-5" aria-live="polite">
+                <div className="rounded-lg border border-amber-200 bg-[#FFF2D6]/65 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+                  <div className="flex items-start gap-2">
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <p>
+                      {analysis.humanReviewNotice ||
+                        'Human review required: Review and edit all extracted findings, classifications, and brief fields before sharing with a client.'}
+                    </p>
+                  </div>
+                </div>
+
+                <CopyActionsBar analysis={analysis} onReset={handleReset} />
+
+                <ExecutiveSummaryPanel
+                  analysis={analysis}
+                  counts={counts}
+                  highlightedSpan={highlightedSpan}
+                />
+
+                <RequirementsSection
+                  requirements={analysis.requirements}
+                  counts={counts}
+                  selectedIndex={selectedItem?.type === 'requirement' ? selectedItem.index : null}
+                  onSelectRequirement={(idx) => handleSelectItem('requirement', idx)}
+                  onInspectRequirement={(idx) => handleSelectItem('requirement', idx, true)}
+                  onUpdateRequirement={handleUpdateRequirement}
+                  onReclassifyRequirement={handleReclassifyRequirement}
+                  onToggleEditReviewed={handleToggleEditReviewed}
+                  onRemoveRequirement={handleRemoveRequirement}
+                />
+
+                <GapsAndQuestionsSection
+                  vagueExpressions={analysis.vagueExpressions}
+                  missingChecklist={analysis.missingInformationChecklist}
+                  clarificationQuestions={analysis.clarificationQuestions}
+                  selectedQuestionIndex={selectedItem?.type === 'question' ? selectedItem.index : null}
+                  onSelectQuestion={(idx) => handleSelectItem('question', idx)}
+                  onInspectQuestion={(idx) => handleSelectItem('question', idx, true)}
+                  onUpdateQuestion={handleUpdateQuestion}
+                  onRemoveQuestion={handleRemoveQuestion}
+                />
+
+                <DeliverablesSection
+                  deliverables={analysis.deliverablesChecklist}
+                  selectedIndex={selectedItem?.type === 'deliverable' ? selectedItem.index : null}
+                  onSelectDeliverable={(idx) => handleSelectItem('deliverable', idx)}
+                  onInspectDeliverable={(idx) => handleSelectItem('deliverable', idx, true)}
+                  onToggleDeliverable={handleToggleDeliverable}
+                  onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
+                  onUpdateDeliverable={handleUpdateDeliverable}
+                  onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
+                  onAddDeliverable={handleAddDeliverable}
+                  onRemoveDeliverable={handleRemoveDeliverable}
+                />
+
+                <EditableBriefSection
+                  brief={analysis.brief}
+                  resolvedProjectType={analysis.resolvedProjectType}
+                  editedFields={editedBriefFields}
+                  staleFields={staleBriefFields}
+                  onUpdateBrief={handleUpdateBrief}
+                  onSyncField={handleSyncBriefField}
+                  onSyncAllStale={handleSyncAllStaleBriefFields}
+                />
               </div>
-            </div>
+            )}
+          </main>
 
-            <CopyActionsBar analysis={analysis} onReset={handleReset} />
-
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-              <section
-                aria-labelledby="original-request-heading"
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <h3 id="original-request-heading" className="text-base font-semibold text-slate-900">
-                    Original Client Request
-                  </h3>
-                  <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-medium text-slate-700">
-                    {analysis.resolvedProjectType} ({analysis.projectTypeConfidence})
-                  </span>
-                </div>
-                <pre className="mt-3 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-slate-200 bg-slate-50 p-3.5 font-sans text-sm leading-relaxed text-slate-800">
-                  {analysis.originalRequest}
-                </pre>
-                <p className="mt-2.5 text-xs text-slate-600">{analysis.projectTypeRationale}</p>
-              </section>
-
-              <section
-                aria-labelledby="executive-summary-heading"
-                className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
-              >
-                <div className="border-b border-slate-200 pb-3">
-                  <h3 id="executive-summary-heading" className="text-base font-semibold text-slate-900">
-                    Executive Summary
-                  </h3>
-                </div>
-                <p className="mt-3 text-sm leading-relaxed text-slate-800">{analysis.executiveSummary}</p>
-                {counts && (
-                  <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-100 pt-4 text-center">
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/60 p-2">
-                      <dt className="text-[11px] font-medium text-emerald-800">Confirmed</dt>
-                      <dd className="text-lg font-semibold text-emerald-900">{counts.confirmed}</dd>
-                    </div>
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-2">
-                      <dt className="text-[11px] font-medium text-amber-800">Unclear</dt>
-                      <dd className="text-lg font-semibold text-amber-900">{counts.unclear}</dd>
-                    </div>
-                    <div className="rounded-lg border border-slate-200 bg-slate-100 p-2">
-                      <dt className="text-[11px] font-medium text-slate-700">Missing</dt>
-                      <dd className="text-lg font-semibold text-slate-900">{counts.missing}</dd>
-                    </div>
-                  </dl>
-                )}
-                <p className="mt-2.5 text-[11px] text-slate-500">
-                  Requirement counts reflect current requirements ({analysis.missingInformationChecklist.length}{' '}
-                  additional deterministic project-type checks appear in the checklist below).
-                </p>
-              </section>
-            </div>
-
-            <RequirementsSection
-              requirements={analysis.requirements}
-              counts={counts}
-              onUpdateRequirement={handleUpdateRequirement}
-              onReclassifyRequirement={handleReclassifyRequirement}
-              onToggleEditReviewed={handleToggleEditReviewed}
-              onRemoveRequirement={handleRemoveRequirement}
-            />
-
-            <GapsAndQuestionsSection
-              vagueExpressions={analysis.vagueExpressions}
-              missingChecklist={analysis.missingInformationChecklist}
-              clarificationQuestions={analysis.clarificationQuestions}
-              onUpdateQuestion={handleUpdateQuestion}
-              onRemoveQuestion={handleRemoveQuestion}
-            />
-
-            <EditableBriefSection
-              brief={analysis.brief}
-              editedFields={editedBriefFields}
-              staleFields={staleBriefFields}
-              onUpdateBrief={handleUpdateBrief}
-              onSyncField={handleSyncBriefField}
-              onSyncAllStale={handleSyncAllStaleBriefFields}
-            />
-
-            <DeliverablesSection
-              deliverables={analysis.deliverablesChecklist}
-              onToggleDeliverable={handleToggleDeliverable}
-              onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
-              onUpdateDeliverable={handleUpdateDeliverable}
-              onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
-              onAddDeliverable={handleAddDeliverable}
-              onRemoveDeliverable={handleRemoveDeliverable}
-            />
-          </div>
-        )}
-      </main>
+          <PropertiesPanel
+            analysis={analysis}
+            counts={counts}
+            selectedItem={selectedItem}
+            onClearSelection={() => setSelectedItem(null)}
+            onSelectQuestion={(idx) => handleSelectItem('question', idx)}
+            onUpdateRequirement={handleUpdateRequirement}
+            onReclassifyRequirement={handleReclassifyRequirement}
+            onToggleEditReviewed={handleToggleEditReviewed}
+            onRemoveRequirement={handleRemoveRequirement}
+            onUpdateQuestion={handleUpdateQuestion}
+            onRemoveQuestion={handleRemoveQuestion}
+            onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
+            onUpdateDeliverable={handleUpdateDeliverable}
+            onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
+            onToggleDeliverable={handleToggleDeliverable}
+            onRemoveDeliverable={handleRemoveDeliverable}
+            isDrawerOpen={isInspectorOpen}
+            onCloseDrawer={() => setIsInspectorOpen(false)}
+          />
+        </div>
+      </div>
     </div>
   );
 }

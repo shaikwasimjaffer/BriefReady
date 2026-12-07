@@ -24,15 +24,15 @@ export default function RequestForm({
   return (
     <section
       aria-labelledby="request-form-heading"
-      className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+      className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-2xs sm:p-5"
     >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 border-b border-[#E5E7EB] pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 id="request-form-heading" className="text-lg font-semibold text-slate-900">
-            Client Request Input
+          <h2 id="request-form-heading" className="text-sm font-semibold text-[#202939]">
+            Client Request Workbench
           </h2>
-          <p className="mt-0.5 text-sm text-slate-600">
-            Paste the client&apos;s message verbatim. BriefReady preserves the exact text for source verification.
+          <p className="mt-0.5 text-xs text-[#667085]">
+            Paste the client&apos;s raw message verbatim. BriefReady preserves every character for evidence verification.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -40,16 +40,16 @@ export default function RequestForm({
             type="button"
             onClick={onLoadSample}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 disabled:opacity-50"
           >
-            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 text-[#667085]" aria-hidden="true" />
             Load sample request
           </button>
           <button
             type="button"
             onClick={onClear}
             disabled={isLoading || (!rawText && projectType === 'AUTO_DETECT')}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-slate-900 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#667085] transition hover:bg-[#F7F8FC] hover:text-[#202939] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 disabled:opacity-50"
           >
             <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
             Clear request
@@ -57,14 +57,16 @@ export default function RequestForm({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-4" noValidate>
+      <form onSubmit={handleSubmit} className="mt-3.5 space-y-3" noValidate>
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="client-request-textarea" className="text-sm font-medium text-slate-800">
+            <label htmlFor="client-request-textarea" className="text-xs font-medium text-[#202939]">
               Original Client Message
             </label>
             <span
-              className={`text-xs font-mono ${isOverLimit ? 'font-semibold text-rose-600' : 'text-slate-500'}`}
+              className={`font-mono text-[11px] tabular-nums ${
+                isOverLimit ? 'font-semibold text-rose-600' : 'text-[#98A2B3]'
+              }`}
               aria-live="polite"
             >
               {charCount.toLocaleString()} / {MAX_REQUEST_LENGTH.toLocaleString()} chars
@@ -72,12 +74,12 @@ export default function RequestForm({
           </div>
           <textarea
             id="client-request-textarea"
-            rows={7}
+            rows={5}
             value={rawText}
             onChange={(e) => onRawTextChange(e.target.value)}
             disabled={isLoading}
-            placeholder="Example: Hi! We need a modern website built quickly for our clinic. Patients should be able to book appointments online and see our services and team. It needs to be mobile-friendly and easy to use."
-            className="w-full rounded-lg border border-slate-300 bg-slate-50/50 px-3.5 py-2.5 text-sm leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 disabled:cursor-not-allowed disabled:opacity-60"
+            placeholder="Describe the client's project request here. Include any requirements, expectations or details they have shared."
+            className="w-full rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/60 px-3 py-2.5 text-sm leading-relaxed text-[#202939] placeholder:text-[#98A2B3] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 disabled:cursor-not-allowed disabled:opacity-60"
           />
           {validationError && (
             <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600">
@@ -87,64 +89,59 @@ export default function RequestForm({
           )}
         </div>
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <div className="w-full sm:max-w-xs">
-            <label htmlFor="project-type-select" className="mb-1.5 block text-sm font-medium text-slate-800">
-              Project Category
-            </label>
-            <select
-              id="project-type-select"
-              value={projectType}
-              onChange={(e) => onProjectTypeChange(e.target.value)}
-              disabled={isLoading}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/15 disabled:opacity-60"
-            >
-              {PROJECT_TYPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
+            <div className="w-full sm:w-56">
+              <label htmlFor="project-type-select" className="mb-1 block text-[11px] font-medium text-[#667085]">
+                Project Category
+              </label>
+              <select
+                id="project-type-select"
+                value={projectType}
+                onChange={(e) => onProjectTypeChange(e.target.value)}
+                disabled={isLoading}
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#202939] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 disabled:opacity-60"
+              >
+                {PROJECT_TYPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5 pt-1 text-[11px] text-[#667085] sm:pt-4">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#98A2B3]" aria-hidden="true" />
+              <span>Processed via Gemini API; stateless, no database persistence.</span>
+            </div>
           </div>
 
           <button
             type="submit"
             disabled={isLoading}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white shadow-xs transition hover:bg-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5B5AC7] px-4 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-[#4F4EC0] focus:outline-none focus:ring-2 focus:ring-[#7776D8] focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
             {isLoading ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                 Analyzing Request...
               </>
             ) : (
               <>
-                <Sparkles className="h-4 w-4" aria-hidden="true" />
+                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                 Analyze Request
               </>
             )}
           </button>
         </div>
 
-        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600">
-          <div className="flex items-start gap-2">
-            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
-            <p>
-              <span className="font-medium text-slate-800">External AI Processing Disclosure:</span> Submitted request
-              text is sent to the configured external AI provider (Google Gemini via the BriefReady backend) for
-              structured extraction. Do not submit sensitive credentials or regulated personal data. Requests are not
-              stored in a database.
-            </p>
-          </div>
-        </div>
-
         {apiError && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+            className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-800"
           >
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex items-start gap-2.5">
+              <div className="flex items-start gap-2">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" aria-hidden="true" />
                 <div>
                   <p className="font-semibold">Analysis could not be completed</p>
@@ -155,7 +152,7 @@ export default function RequestForm({
                 type="button"
                 onClick={onSubmit}
                 disabled={isLoading}
-                className="self-start rounded-md border border-rose-300 bg-white px-3 py-1 text-xs font-medium text-rose-800 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-700 sm:self-center"
+                className="self-start rounded-md border border-rose-300 bg-white px-2.5 py-1 text-xs font-medium text-rose-800 transition hover:bg-rose-100 focus:outline-none focus:ring-2 focus:ring-rose-700 sm:self-center"
               >
                 Retry analysis
               </button>

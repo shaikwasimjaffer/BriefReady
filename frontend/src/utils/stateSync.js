@@ -1,20 +1,8 @@
-const PLATFORM_TERMS = [
-  'android',
-  'ios',
-  'mobile platform',
-  'mobile app',
-  'mobile application',
-  'web platform',
-  'web app',
-  'web application',
-  'website',
-  'e-commerce website',
-  'ecommerce website',
-  'rest api',
-  'graphql api',
-  'cross-platform',
-  'platform',
-];
+const EXPLICIT_OS_OR_STACK_PATTERN =
+  /\b(?:android|ios|iphone|ipad|windows|macos|linux|java|spring(?:\s+boot)?|react(?:\s+native)?|angular|vue|next\.?js|node\.?js|python|django|flask|kotlin|swift|flutter|typescript|\.net|golang|rust|php|laravel|ruby|rails|tailwind|postgres(?:ql)?|mysql|mongodb|redis|sqlite|dynamodb|firebase|supabase|aws|azure|gcp|vercel|netlify|heroku|render|koyeb|docker|kubernetes|self[- ]hosted|chrome|safari|firefox|edge|wcag|oauth2?|jwt|sso|saml|stripe|paypal|razorpay|square|adyen|braintree|twilio|sendgrid|mailgun|postmark|openapi|swagger|graphql|grpc|websocket)\b/i;
+
+const PRODUCT_DELIVERABLE_NOUN_PATTERN =
+  /\b(?:website|web\s*app(?:lication)?|e-commerce\s+website|ecommerce\s+website|web\s+platform|mobile\s+app(?:lication)?|mobile\s+platform|cross-platform\s+app|rest\s+api|graphql\s+api|backend\s+(?:service|api)|api\s+service|application|platform)\b/i;
 
 const FUNCTIONAL_ACTION_TERMS = [
   'track',
@@ -48,6 +36,7 @@ const FUNCTIONAL_ACTION_TERMS = [
   'authenticate',
   'login',
   'register',
+  'registration',
   'borrow',
   'return',
   'book',
@@ -64,12 +53,43 @@ const FUNCTIONAL_ACTION_TERMS = [
   'allow customers',
 ];
 
+function hasFunctionalAction(lower) {
+  return FUNCTIONAL_ACTION_TERMS.some((term) => lower.includes(term));
+}
+
 export function isPlatformConstraintText(text) {
   if (!text || !text.trim()) return false;
   const lower = text.trim().toLowerCase();
-  const mentionsPlatform = PLATFORM_TERMS.some((term) => lower.includes(term));
-  if (!mentionsPlatform) return false;
-  return !FUNCTIONAL_ACTION_TERMS.some((term) => lower.includes(term));
+  if (!EXPLICIT_OS_OR_STACK_PATTERN.test(lower)) return false;
+  return !hasFunctionalAction(lower);
+}
+
+export function isGenericObjectiveOrDeliverableOnly(text) {
+  if (!text || !text.trim()) return false;
+  const lower = text.trim().toLowerCase();
+  return (
+    PRODUCT_DELIVERABLE_NOUN_PATTERN.test(lower) &&
+    !EXPLICIT_OS_OR_STACK_PATTERN.test(lower) &&
+    !hasFunctionalAction(lower)
+  );
+}
+
+const AUDIENCE_ONLY_PATTERN = /^(?:target\s+(?:audience|users)|intended\s+(?:audience|users)|audience|users|for)\b/i;
+const AUDIENCE_SINGLE_NOUNS = new Set([
+  'customers', 'customer', 'patients', 'patient', 'administrators', 'administrator',
+  'admins', 'admin', 'students', 'student', 'teachers', 'teacher', 'buyers', 'sellers',
+  'members', 'member', 'subscribers', 'shoppers', 'employees', 'visitors', 'clients',
+  'vendors', 'developers', 'doctors', 'teams',
+]);
+
+export function isAudienceOnlyRequirement(text) {
+  if (!text || !text.trim()) return false;
+  const trimmed = text.trim();
+  const lower = trimmed.toLowerCase().replace(/\.$/, '').trim();
+  if (AUDIENCE_SINGLE_NOUNS.has(lower)) return true;
+  const stripped = lower.replace(/^(?:target\s+(?:audience|users)|intended\s+(?:audience|users)|audience|users)\s*[:-]\s*/, '');
+  if (AUDIENCE_SINGLE_NOUNS.has(stripped)) return true;
+  return AUDIENCE_ONLY_PATTERN.test(trimmed) && !hasFunctionalAction(lower);
 }
 
 export function isServerEvidenceTrusted(status) {
@@ -85,7 +105,10 @@ function deriveDeliverableTitle(requirement) {
   }
   const cleaned = trimmed
     .replace(/\.$/, '')
-    .replace(/^(users? should be able to|customers? should be able to|admins? should be able to|the application should|build an?|create a|provide a)\s+/i, '');
+    .replace(
+      /^(users? should be able to|customers? should be able to|admins? should be able to|the application should|develop an?|build an?|create an?|provide an?)\s+/i,
+      ''
+    );
   if (!cleaned) return trimmed;
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
@@ -182,6 +205,19 @@ export function recalculateCounts(requirements) {
   return { confirmed, unclear, missing, verified, positionCorrected, unverified, edited, unreviewedEdits };
 }
 
+function classifyMissingDecisionTopic(text) {
+  const lower = (text || '').toLowerCase();
+  if (/target\s+(audience|users)|intended\s+(audience|users)/.test(lower)) return 'TARGET_AUDIENCE';
+  if (/core\s+pages|functional\s+(features|requirements)|primary\s+workflows/.test(lower)) return 'CORE_SCOPE';
+  if (/content\s+ownership|copy.*images|branding\s+assets/.test(lower)) return 'CONTENT_OWNERSHIP';
+  if (/dynamic\s+content|database|cms|data\s+storage/.test(lower)) return 'DYNAMIC_STORAGE';
+  if (/hosting|domain|deployment/.test(lower)) return 'HOSTING';
+  if (/auth|login|user\s+roles|permissions/.test(lower)) return 'AUTH';
+  if (/timeline|deadline|milestones/.test(lower)) return 'TIMELINE';
+  if (/browsers|viewports|acceptance/.test(lower)) return 'ACCEPTANCE';
+  return null;
+}
+
 export function computeDerivedBriefFields({
   requirements,
   missingChecklist,
@@ -214,19 +250,39 @@ export function computeDerivedBriefFields({
     .filter((r) => r.classification === 'UNCLEAR' || r.sourceEvidence?.verificationStatus === 'UNVERIFIED')
     .map((r) => `${r.requirement} (${r.reason || 'To be confirmed.'})`);
 
-  const missingInfoList = reqs
-    .filter((r) => r.classification === 'MISSING')
-    .map((r) => r.requirement);
+  const coveredMissingTopics = new Set();
+  const missingInfoList = [];
   for (const item of checklist) {
-    if (item?.topic && !missingInfoList.includes(item.topic)) {
-      missingInfoList.push(item.topic);
+    if (item?.topic) {
+      const topic = classifyMissingDecisionTopic(item.topic);
+      if (topic) coveredMissingTopics.add(topic);
+      if (!missingInfoList.includes(item.topic)) {
+        missingInfoList.push(item.topic);
+      }
+    }
+  }
+  for (const r of reqs) {
+    if (r.classification !== 'MISSING') continue;
+    const topic = classifyMissingDecisionTopic(r.requirement);
+    if (topic && coveredMissingTopics.has(topic)) continue;
+    if (topic) coveredMissingTopics.add(topic);
+    if (!missingInfoList.includes(r.requirement)) {
+      missingInfoList.push(r.requirement);
     }
   }
 
   const functionalRequirements = confirmedReqs
     .filter((r) => {
       const trustedOrEdited = isServerEvidenceTrusted(r.sourceEvidence?.verificationStatus) || r.userReclassified || r.userEditedText;
-      return trustedOrEdited && !isPlatformConstraintText(r.requirement);
+      if (!trustedOrEdited) return false;
+      if (r.semanticCategory === 'TARGET_AUDIENCE' || r.semanticCategory === 'PRIMARY_PROJECT_DELIVERABLE') {
+        return false;
+      }
+      return (
+        !isPlatformConstraintText(r.requirement) &&
+        !isGenericObjectiveOrDeliverableOnly(r.requirement) &&
+        !isAudienceOnlyRequirement(r.requirement)
+      );
     })
     .map((r) => r.requirement);
 

@@ -239,8 +239,500 @@ describe('BriefReady App', () => {
     expect(await screen.findByText('Copied!')).toBeInTheDocument();
 
     // Reset and start new analysis
-    fireEvent.click(screen.getByRole('button', { name: /new analysis/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /new analysis/i })[0]);
     expect(screen.queryByText(/executive summary/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/original client message/i)).toHaveValue('');
+  });
+
+  it('prevents Build a website from leaking into Technical Constraints and copies edited brief, questions, deliverables, and unverified quotes cleanly', async () => {
+    const websiteBaselineMock = {
+      originalRequest: 'Build a modern website quickly.',
+      requestedProjectType: 'AUTO_DETECT',
+      resolvedProjectType: 'Website / Web Application',
+      projectTypeConfidence: 'HIGH',
+      projectTypeRationale: 'Explicitly mentions website.',
+      executiveSummary:
+        'The client requested a modern website built quickly. Website is confirmed; design standards and timeline are unclear.',
+      requirements: [
+        {
+          requirement: 'Build a website',
+          classification: 'CONFIRMED',
+          sourceEvidence: {
+            sourceQuote: 'website',
+            sourceStart: 15,
+            sourceEnd: 22,
+            verificationStatus: 'VERIFIED',
+            verificationWarning: null,
+          },
+          reason: 'Explicitly stated deliverable.',
+        },
+        {
+          requirement: 'Invented payment gateway',
+          classification: 'UNCLEAR',
+          sourceEvidence: {
+            sourceQuote: 'Stripe',
+            sourceStart: null,
+            sourceEnd: null,
+            verificationStatus: 'UNVERIFIED',
+            verificationWarning: 'Source quotation does not appear verbatim in the original request.',
+          },
+          reason: 'Unverified model suggestion.',
+        },
+      ],
+      counts: {
+        confirmed: 1,
+        unclear: 1,
+        missing: 0,
+        verified: 1,
+        positionCorrected: 0,
+        unverified: 1,
+      },
+      vagueExpressions: [],
+      missingInformationChecklist: [],
+      clarificationQuestions: [
+        {
+          id: 'q-1',
+          question: 'By what target date should the website be completed?',
+          priority: 'HIGH',
+          whyItMatters: 'Timeline affects scope.',
+          impactIfUnanswered: 'No target milestone.',
+          relatedRequirement: 'Delivery timeline',
+          impactDimensions: ['DELIVERY_TIMELINE'],
+        },
+        {
+          id: 'q-2',
+          question: 'Who is the intended audience for the website?',
+          priority: 'MEDIUM',
+          whyItMatters: 'Guides content and workflows.',
+          impactIfUnanswered: 'User workflows remain unknown.',
+          relatedRequirement: 'Target audience',
+          impactDimensions: ['PROJECT_SCOPE'],
+        },
+      ],
+      brief: {
+        projectOverview: 'Build a modern website quickly.',
+        projectObjective: 'Build a website.',
+        targetUsers: 'To be confirmed.',
+        confirmedRequirements: ['Build a website'],
+        unclearRequirements: ['Invented payment gateway (Unverified model suggestion.)'],
+        missingInformation: ['None identified.'],
+        functionalRequirements: ['To be confirmed.'],
+        nonFunctionalRequirements: ['To be confirmed.'],
+        technicalConstraints: ['To be confirmed.'],
+        deliverables: ['Website (Confirmed)'],
+        dependencies: ['To be confirmed.'],
+        clarificationQuestions: [
+          '[HIGH] By what target date should the website be completed?',
+          '[MEDIUM] Who is the intended audience for the website?',
+        ],
+        assumptionsRequiringConfirmation: ['To be confirmed.'],
+        acceptanceCriteria: 'To be confirmed.',
+        openDecisions: ['Invented payment gateway — To be confirmed.'],
+        timelineAndMilestones: 'To be confirmed.',
+      },
+      deliverablesChecklist: [
+        {
+          id: 'del-1',
+          title: 'Website',
+          description: 'Build a website',
+          sourceRequirementOrReason: 'Confirmed requirement: "website"',
+          status: 'Confirmed',
+          relatedClarification: null,
+          completed: false,
+        },
+      ],
+      humanReviewNotice: 'Human review required.',
+    };
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(websiteBaselineMock),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/original client message/i), {
+      target: { value: 'Build a modern website quickly.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+
+    expect(await screen.findByText(/9\. Technical Constraints/i)).toBeInTheDocument();
+
+    // Editing requirement wording keeping "website" keeps Technical Constraints & Functional Requirements as To be confirmed.
+    fireEvent.change(screen.getByLabelText('Requirement description 1'), {
+      target: { value: 'Website' },
+    });
+    expect(screen.getByLabelText(/9\. Technical Constraints/i)).toHaveValue('To be confirmed.');
+    expect(screen.getByLabelText(/7\. Functional Requirements/i)).toHaveValue('To be confirmed.');
+
+    // Edit question 1, remove question 2 (does not delete question 1), edit brief objective, edit deliverable title
+    fireEvent.change(screen.getByLabelText('Clarification question 1'), {
+      target: { value: 'What is your exact launch deadline date?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove question 2' }));
+    expect(screen.getByLabelText('Clarification question 1')).toHaveValue('What is your exact launch deadline date?');
+    expect(screen.queryByLabelText('Clarification question 2')).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/2\. Project Objective/i), {
+      target: { value: 'Launch a verified business website.' },
+    });
+    fireEvent.change(screen.getByLabelText('Deliverable title 1'), {
+      target: { value: 'Company Website' },
+    });
+
+    // Test every independent copy button reflects live edits and omits [null..null)
+    fireEvent.click(screen.getByRole('button', { name: /copy project brief/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy requirements/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy questions/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy deliverables/i }));
+    fireEvent.click(screen.getByRole('button', { name: /copy full analysis/i }));
+
+    await waitFor(() => {
+      expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(5);
+    });
+
+    const briefCopied = navigator.clipboard.writeText.mock.calls[0][0];
+    const reqsCopied = navigator.clipboard.writeText.mock.calls[1][0];
+    const questionsCopied = navigator.clipboard.writeText.mock.calls[2][0];
+    const deliverablesCopied = navigator.clipboard.writeText.mock.calls[3][0];
+    const fullCopied = navigator.clipboard.writeText.mock.calls[4][0];
+
+    expect(briefCopied).toContain('Launch a verified business website.');
+    expect(reqsCopied).not.toContain('[null..null)');
+    expect(reqsCopied).toContain('Server Quote: "Stripe"');
+    expect(questionsCopied).toContain('What is your exact launch deadline date?');
+    expect(deliverablesCopied).toContain('Company Website (Confirmed)');
+    expect(fullCopied).toContain('Launch a verified business website.');
+
+    // Clipboard failure feedback check
+    navigator.clipboard.writeText = vi.fn().mockRejectedValue(new Error('Denied'));
+    document.execCommand = vi.fn().mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: /copy project brief/i }));
+    expect(await screen.findByText(/clipboard access was blocked/i)).toBeInTheDocument();
+  });
+
+  it('displays separate Design and Timeline brief fields and deduplicates Target users vs Target audience on state sync', async () => {
+    const syncRegressionMock = {
+      originalRequest: 'Build a modern website quickly.',
+      requestedProjectType: 'AUTO_DETECT',
+      resolvedProjectType: 'Website / Web Application',
+      projectTypeConfidence: 'HIGH',
+      projectTypeRationale: 'Mentions website.',
+      executiveSummary: 'Website requested; modern design and quick timeline remain unclear.',
+      requirements: [
+        {
+          requirement: 'Website',
+          classification: 'CONFIRMED',
+          sourceEvidence: { sourceQuote: 'website', sourceStart: 15, sourceEnd: 22, verificationStatus: 'VERIFIED' },
+          reason: 'Confirmed deliverable',
+        },
+        {
+          requirement: 'Target users must be defined',
+          classification: 'MISSING',
+          sourceEvidence: { verificationStatus: 'NOT_APPLICABLE' },
+          reason: 'Omitted audience',
+        },
+      ],
+      counts: { confirmed: 1, unclear: 0, missing: 1, verified: 1, positionCorrected: 0, unverified: 0 },
+      vagueExpressions: [],
+      missingInformationChecklist: [
+        {
+          id: 'web-audience',
+          topic: 'Target audience and primary user goals',
+          explanation: 'Intended users omitted.',
+          whyItMatters: 'Defines user journeys.',
+          relatedRequirement: 'Target audience',
+          decisionCategory: 'CONDITIONAL_DECISION',
+          status: 'To be confirmed.',
+          relevantDimensions: ['PROJECT_SCOPE'],
+        },
+      ],
+      clarificationQuestions: [
+        {
+          id: 'q-1',
+          question: 'What is your target delivery date, and are there any required delivery milestones?',
+          priority: 'MEDIUM',
+          whyItMatters: 'Schedule clarity.',
+          impactIfUnanswered: 'No timeline.',
+          relatedRequirement: 'Timeline',
+          impactDimensions: ['DELIVERY_TIMELINE'],
+        },
+      ],
+      brief: {
+        projectOverview: 'Build a website.',
+        projectObjective: 'Build a website.',
+        targetUsers: 'To be confirmed.',
+        confirmedRequirements: ['Website'],
+        unclearRequirements: ['None identified.'],
+        missingInformation: ['Target audience and primary user goals'],
+        functionalRequirements: ['To be confirmed.'],
+        nonFunctionalRequirements: [
+          'Modern design is unclear.',
+          'Specific visual standards and references are To be confirmed.',
+        ],
+        technicalConstraints: ['To be confirmed.'],
+        deliverables: ['Website (Confirmed)'],
+        dependencies: ['To be confirmed.'],
+        clarificationQuestions: ['[MEDIUM] What is your target delivery date, and are there any required delivery milestones?'],
+        assumptionsRequiringConfirmation: ['To be confirmed.'],
+        acceptanceCriteria: 'To be confirmed.',
+        openDecisions: ['Target audience and primary user goals — To be confirmed.'],
+        timelineAndMilestones: 'The client requested quick delivery; actual deadline and delivery milestones are To be confirmed.',
+      },
+      deliverablesChecklist: [
+        {
+          id: 'del-1',
+          title: 'Website',
+          description: 'Website',
+          sourceRequirementOrReason: 'Confirmed requirement: "website"',
+          status: 'Confirmed',
+          relatedClarification: null,
+          completed: false,
+        },
+      ],
+      humanReviewNotice: 'Human review required.',
+    };
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(syncRegressionMock),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/original client message/i), {
+      target: { value: 'Build a modern website quickly.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+
+    const designBox = await screen.findByLabelText(/8\. Design & Non-Functional Requirements/i);
+    const timelineBox = screen.getByLabelText(/Timeline and Milestones/i);
+    expect(designBox.value).toContain('Modern design is unclear.');
+    expect(designBox.value).not.toContain('quick');
+    expect(timelineBox.value).toContain('quick delivery');
+    expect(timelineBox.value).not.toContain('Modern');
+
+    // Trigger state sync by editing requirement text and confirm missingInformation does NOT duplicate Target users
+    fireEvent.change(screen.getByLabelText('Requirement description 1'), {
+      target: { value: 'Company website' },
+    });
+    const missingBoxValue = screen.getByLabelText(/6\. Missing Information/i).value;
+    expect(missingBoxValue).toContain('Target audience and primary user goals');
+    expect(missingBoxValue).not.toContain('Target users must be defined');
+
+    // MISSING items render "NO QUOTE REQUIRED" instead of contradicting with "NOT APPLICABLE"
+    expect(screen.queryByText('NOT APPLICABLE')).not.toBeInTheDocument();
+    expect(screen.getByText('NO QUOTE REQUIRED')).toBeInTheDocument();
+  });
+
+  it('renders Primary Deliverable with nested Confirmed Functional Capabilities and excludes Target Audience from functional requirements and deliverables', async () => {
+    const mobileMock = {
+      originalRequest: 'Develop a mobile application for students with attendance tracking.',
+      requestedProjectType: 'AUTO_DETECT',
+      resolvedProjectType: 'Mobile Application',
+      projectTypeConfidence: 'HIGH',
+      projectTypeRationale: 'Explicitly mentions mobile application.',
+      executiveSummary: 'Mobile app for students with attendance tracking.',
+      requirements: [
+        {
+          requirement: 'Mobile application',
+          classification: 'CONFIRMED',
+          semanticCategory: 'PRIMARY_PROJECT_DELIVERABLE',
+          sourceEvidence: { sourceQuote: 'mobile application', sourceStart: 10, sourceEnd: 28, verificationStatus: 'VERIFIED' },
+          reason: 'Primary deliverable.',
+        },
+        {
+          requirement: 'Students',
+          classification: 'CONFIRMED',
+          semanticCategory: 'TARGET_AUDIENCE',
+          sourceEvidence: { sourceQuote: 'students', sourceStart: 33, sourceEnd: 41, verificationStatus: 'VERIFIED' },
+          reason: 'Intended users.',
+        },
+        {
+          requirement: 'Attendance tracking',
+          classification: 'CONFIRMED',
+          semanticCategory: 'FUNCTIONAL_REQUIREMENT',
+          sourceEvidence: { sourceQuote: 'attendance tracking', sourceStart: 47, sourceEnd: 66, verificationStatus: 'VERIFIED' },
+          reason: 'Core functional workflow.',
+        },
+      ],
+      counts: { confirmed: 3, unclear: 0, missing: 0, verified: 3, positionCorrected: 0, unverified: 0 },
+      vagueExpressions: [],
+      missingInformationChecklist: [],
+      clarificationQuestions: [],
+      brief: {
+        projectOverview: 'Student attendance mobile app.',
+        projectObjective: 'Develop a mobile application for students with attendance tracking.',
+        targetUsers: 'Students',
+        confirmedRequirements: ['Mobile application', 'Students', 'Attendance tracking'],
+        unclearRequirements: ['None identified.'],
+        missingInformation: ['None identified.'],
+        functionalRequirements: ['Attendance tracking'],
+        nonFunctionalRequirements: ['To be confirmed.'],
+        technicalConstraints: ['To be confirmed.'],
+        deliverables: ['Mobile application (Confirmed)'],
+        dependencies: ['To be confirmed.'],
+        clarificationQuestions: ['No open clarification questions.'],
+        assumptionsRequiringConfirmation: ['To be confirmed.'],
+        acceptanceCriteria: 'To be confirmed.',
+        openDecisions: ['None identified.'],
+        timelineAndMilestones: 'To be confirmed.',
+      },
+      deliverablesChecklist: [
+        {
+          id: 'del-1',
+          title: 'Mobile application',
+          description: 'Mobile application',
+          sourceRequirementOrReason: 'Confirmed primary deliverable: "mobile application"',
+          status: 'Confirmed',
+          relatedClarification: null,
+          completed: false,
+          includedFunctionalFeatures: ['Attendance tracking'],
+        },
+      ],
+      humanReviewNotice: 'Human review required.',
+    };
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(mobileMock),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/original client message/i), {
+      target: { value: 'Develop a mobile application for students with attendance tracking.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+
+    expect(await screen.findByText('Confirmed Functional Capabilities Included:')).toBeInTheDocument();
+    expect(screen.getByText('Primary Deliverable')).toBeInTheDocument();
+    expect(screen.getAllByText('Target Audience').length).toBeGreaterThanOrEqual(1);
+
+    // Trigger state sync on requirement edit and ensure Students stays excluded from Functional Requirements
+    fireEvent.change(screen.getByLabelText('Requirement description 3'), {
+      target: { value: 'Daily attendance tracking' },
+    });
+    const functionalBox = screen.getByLabelText(/7\. Functional Requirements/i);
+    expect(functionalBox.value).toContain('Daily attendance tracking');
+    expect(functionalBox.value).not.toContain('Students');
+  });
+
+  it('supports three-region navigation sidebar, mobile drawer, and contextual PropertiesPanel inspection across requirements, questions, and deliverables', async () => {
+    const inspectorMock = {
+      originalRequest: 'Develop a mobile application for students with attendance tracking.',
+      requestedProjectType: 'AUTO_DETECT',
+      resolvedProjectType: 'Mobile Application',
+      projectTypeConfidence: 'HIGH',
+      projectTypeRationale: 'Explicitly mentions mobile application.',
+      executiveSummary: 'Mobile application for students with attendance tracking.',
+      requirements: [
+        {
+          requirement: 'Mobile application',
+          classification: 'CONFIRMED',
+          semanticCategory: 'PRIMARY_PROJECT_DELIVERABLE',
+          sourceEvidence: { sourceQuote: 'mobile application', sourceStart: 10, sourceEnd: 28, verificationStatus: 'VERIFIED' },
+          reason: 'Core deliverable.',
+        },
+      ],
+      counts: { confirmed: 1, unclear: 0, missing: 0, verified: 1, positionCorrected: 0, unverified: 0 },
+      vagueExpressions: [],
+      missingInformationChecklist: [
+        {
+          id: 'mobile-platforms',
+          topic: 'Target mobile OS platform and minimum OS versions',
+          explanation: 'OS versions unspecified.',
+          whyItMatters: 'Shapes architecture.',
+          decisionCategory: 'IMPORTANT_IMPLEMENTATION_DECISION',
+          status: 'To be confirmed.',
+          relevantDimensions: ['TECHNICAL_ARCHITECTURE'],
+        },
+      ],
+      clarificationQuestions: [
+        {
+          id: 'q-1',
+          question: 'Which minimum Android/iOS OS versions must be supported?',
+          priority: 'MEDIUM',
+          whyItMatters: 'Compatibility baseline.',
+          impactIfUnanswered: 'API level unknown.',
+          relatedRequirement: 'Target mobile OS',
+          impactDimensions: ['TECHNICAL_ARCHITECTURE'],
+        },
+      ],
+      brief: {
+        projectOverview: 'Student mobile app.',
+        projectObjective: 'Develop a mobile application for students with attendance tracking.',
+        targetUsers: 'Students',
+        confirmedRequirements: ['Mobile application'],
+        unclearRequirements: ['None identified.'],
+        missingInformation: ['Target mobile OS platform and minimum OS versions'],
+        functionalRequirements: ['To be confirmed.'],
+        nonFunctionalRequirements: ['To be confirmed.'],
+        technicalConstraints: ['To be confirmed.'],
+        deliverables: ['Mobile application (Confirmed)'],
+        dependencies: ['To be confirmed.'],
+        clarificationQuestions: ['[MEDIUM] Which minimum Android/iOS OS versions must be supported?'],
+        assumptionsRequiringConfirmation: ['To be confirmed.'],
+        acceptanceCriteria: 'To be confirmed.',
+        openDecisions: ['Target mobile OS platform and minimum OS versions — To be confirmed.'],
+        timelineAndMilestones: 'To be confirmed.',
+      },
+      deliverablesChecklist: [
+        {
+          id: 'del-1',
+          title: 'Mobile application',
+          description: 'Mobile application',
+          sourceRequirementOrReason: 'Confirmed primary deliverable: "mobile application"',
+          status: 'Confirmed',
+          relatedClarification: null,
+          completed: false,
+          includedFunctionalFeatures: ['Attendance tracking'],
+        },
+      ],
+      humanReviewNotice: 'Human review required.',
+    };
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(inspectorMock),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/original client message/i), {
+      target: { value: 'Develop a mobile application for students with attendance tracking.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+
+    expect(await screen.findByText('Analysis Overview')).toBeInTheDocument();
+
+    // Select requirement -> PropertiesPanel inspects Requirement #1 and ExecutiveSummaryPanel highlights UTF-16 span
+    fireEvent.click(screen.getByLabelText('Inspect requirement 1'));
+    expect(screen.getByText('Requirement #1')).toBeInTheDocument();
+    expect(screen.getByText('Highlight [10..28)')).toBeInTheDocument();
+
+    // Select clarification question -> PropertiesPanel inspects Question #1
+    fireEvent.click(screen.getByLabelText('Clarification question 1'));
+    expect(screen.getByText('Question #1')).toBeInTheDocument();
+    const inspectorQInput = screen.getByLabelText('Inspector clarification question');
+    fireEvent.change(inspectorQInput, { target: { value: 'Which Android and iOS versions are required?' } });
+    expect(screen.getByLabelText('Clarification question 1')).toHaveValue(
+      'Which Android and iOS versions are required?'
+    );
+
+    // Select deliverable -> PropertiesPanel shows Deliverable #1 and nested functional capabilities
+    fireEvent.click(screen.getByLabelText('Deliverable title 1'));
+    expect(screen.getByText('Deliverable #1')).toBeInTheDocument();
+    expect(screen.getByText('Nested Functional Capabilities')).toBeInTheDocument();
+
+    // Return to Overview via Sidebar -> clears selection back to Analysis Overview
+    fireEvent.click(screen.getByRole('button', { name: /^overview$/i }));
+    expect(screen.getByText('Analysis Overview')).toBeInTheDocument();
+
+    // Mobile nav drawer open & close
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    expect(screen.getByRole('dialog', { name: /navigation menu/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /close navigation menu/i }));
+    expect(screen.queryByRole('dialog', { name: /navigation menu/i })).not.toBeInTheDocument();
   });
 });

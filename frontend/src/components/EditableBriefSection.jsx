@@ -9,15 +9,15 @@ function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange 
   };
 
   return (
-    <div>
-      <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-[11px] font-semibold uppercase tracking-wide text-[#667085]">
           {label}
         </label>
         <div className="flex items-center gap-1.5">
           {stale && (
             <>
-              <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+              <span className="rounded border border-amber-200 bg-[#FFF2D6] px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
                 Outdated
               </span>
               {onRefresh && (
@@ -33,7 +33,7 @@ function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange 
             </>
           )}
           {edited && (
-            <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+            <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
               Edited
             </span>
           )}
@@ -41,27 +41,27 @@ function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange 
       </div>
       <textarea
         id={id}
-        rows={Math.max(3, Math.min(6, (items || []).length + 1))}
+        rows={Math.max(2, Math.min(6, (items || []).length + 1))}
         value={textValue}
         onChange={handleChange}
-        className={`w-full rounded-lg border px-3 py-2 text-sm leading-relaxed text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15 ${
-          stale ? 'border-amber-300 bg-amber-50/30' : 'border-slate-300 bg-slate-50/40'
+        className={`w-full rounded-md border px-2.5 py-1.5 text-xs leading-relaxed text-[#202939] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 ${
+          stale ? 'border-amber-300 bg-[#FFF2D6]/30' : 'border-[#E5E7EB] bg-[#F7F8FC]/50'
         }`}
       />
-      <p className="mt-1 text-[11px] text-slate-500">One item per line. Unconfirmed entries should say &ldquo;To be confirmed.&rdquo;</p>
+      <p className="text-[10px] text-[#98A2B3]">One entry per line. Unresolved entries remain &ldquo;To be confirmed.&rdquo;</p>
     </div>
   );
 }
 
 function TextFieldEditor({ id, label, value, edited, onChange, rows = 2 }) {
   return (
-    <div>
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="block text-[11px] font-semibold uppercase tracking-wide text-[#667085]">
           {label}
         </label>
         {edited && (
-          <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600">
+          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
             Edited
           </span>
         )}
@@ -71,7 +71,7 @@ function TextFieldEditor({ id, label, value, edited, onChange, rows = 2 }) {
         rows={rows}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-slate-300 bg-slate-50/40 px-3 py-2 text-sm leading-relaxed text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/50 px-2.5 py-1.5 text-xs leading-relaxed text-[#202939] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
       />
     </div>
   );
@@ -79,6 +79,7 @@ function TextFieldEditor({ id, label, value, edited, onChange, rows = 2 }) {
 
 export default function EditableBriefSection({
   brief,
+  resolvedProjectType,
   editedFields = {},
   staleFields = {},
   onUpdateBrief,
@@ -95,27 +96,31 @@ export default function EditableBriefSection({
     <section
       id="brief-section"
       aria-labelledby="brief-heading"
-      className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6"
+      className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
     >
-      <div className="flex flex-col gap-3 border-b border-slate-200 pb-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2 border-b border-[#E5E7EB] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex items-center gap-2">
-          <FileEdit className="h-4 w-4 text-slate-700" aria-hidden="true" />
+          <FileEdit className="h-4 w-4 text-[#7776D8]" aria-hidden="true" />
           <div>
-            <h3 id="brief-heading" className="text-base font-semibold text-slate-900">
+            <h3 id="brief-heading" className="text-sm font-semibold text-[#202939]">
               Editable Project Brief
             </h3>
-            <p className="text-xs text-slate-600">
-              Structured 15-section brief synchronised with current requirements, questions, and deliverables. Manual
-              brief edits are preserved safely and flagged if upstream items change.
+            <p className="text-xs text-[#667085]">
+              Structured 15-section working document synchronised with requirements, questions, and deliverables.
             </p>
           </div>
         </div>
+        {resolvedProjectType && (
+          <span className="self-start rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#667085] sm:self-center">
+            {resolvedProjectType}
+          </span>
+        )}
       </div>
 
       {staleKeys.length > 0 && (
         <div
           role="status"
-          className="mt-4 flex flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between"
+          className="flex flex-col gap-2 border-b border-amber-200 bg-[#FFF2D6]/70 px-4 py-2.5 text-xs text-amber-950 sm:flex-row sm:items-center sm:justify-between sm:px-5"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
@@ -128,7 +133,7 @@ export default function EditableBriefSection({
             <button
               type="button"
               onClick={onSyncAllStale}
-              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 transition hover:bg-amber-100 sm:self-center"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-amber-900 transition hover:bg-amber-50 sm:self-center"
             >
               <RefreshCw className="h-3 w-3" aria-hidden="true" />
               Refresh outdated sections
@@ -137,154 +142,150 @@ export default function EditableBriefSection({
         </div>
       )}
 
-      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <div className="lg:col-span-2">
+      <div className="divide-y divide-[#E5E7EB]">
+        <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-2">
+          <div className="lg:col-span-2">
+            <TextFieldEditor
+              id="brief-overview"
+              label="1. Project Overview"
+              value={brief.projectOverview}
+              edited={editedFields.projectOverview}
+              onChange={(val) => updateField('projectOverview', val)}
+              rows={2}
+            />
+          </div>
           <TextFieldEditor
-            id="brief-overview"
-            label="1. Project Overview"
-            value={brief.projectOverview}
-            edited={editedFields.projectOverview}
-            onChange={(val) => updateField('projectOverview', val)}
-            rows={3}
+            id="brief-objective"
+            label="2. Project Objective"
+            value={brief.projectObjective}
+            edited={editedFields.projectObjective}
+            onChange={(val) => updateField('projectObjective', val)}
+          />
+          <TextFieldEditor
+            id="brief-target-users"
+            label="3. Target Users"
+            value={brief.targetUsers}
+            edited={editedFields.targetUsers}
+            onChange={(val) => updateField('targetUsers', val)}
           />
         </div>
 
-        <TextFieldEditor
-          id="brief-objective"
-          label="2. Project Objective"
-          value={brief.projectObjective}
-          edited={editedFields.projectObjective}
-          onChange={(val) => updateField('projectObjective', val)}
-        />
-
-        <TextFieldEditor
-          id="brief-target-users"
-          label="3. Target Users"
-          value={brief.targetUsers}
-          edited={editedFields.targetUsers}
-          onChange={(val) => updateField('targetUsers', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-confirmed-requirements"
-          label="4. Confirmed Requirements (Verified)"
-          items={brief.confirmedRequirements}
-          edited={editedFields.confirmedRequirements}
-          stale={staleFields.confirmedRequirements}
-          onRefresh={() => onSyncField?.('confirmedRequirements')}
-          onChange={(val) => updateField('confirmedRequirements', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-unclear-requirements"
-          label="5. Unclear Requirements"
-          items={brief.unclearRequirements}
-          edited={editedFields.unclearRequirements}
-          stale={staleFields.unclearRequirements}
-          onRefresh={() => onSyncField?.('unclearRequirements')}
-          onChange={(val) => updateField('unclearRequirements', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-missing-info"
-          label="6. Missing Information"
-          items={brief.missingInformation}
-          edited={editedFields.missingInformation}
-          stale={staleFields.missingInformation}
-          onRefresh={() => onSyncField?.('missingInformation')}
-          onChange={(val) => updateField('missingInformation', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-functional"
-          label="7. Functional Requirements (Draft)"
-          items={brief.functionalRequirements}
-          edited={editedFields.functionalRequirements}
-          stale={staleFields.functionalRequirements}
-          onRefresh={() => onSyncField?.('functionalRequirements')}
-          onChange={(val) => updateField('functionalRequirements', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-non-functional"
-          label="8. Non-Functional Requirements"
-          items={brief.nonFunctionalRequirements}
-          edited={editedFields.nonFunctionalRequirements}
-          onChange={(val) => updateField('nonFunctionalRequirements', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-technical"
-          label="9. Technical Constraints"
-          items={brief.technicalConstraints}
-          edited={editedFields.technicalConstraints}
-          stale={staleFields.technicalConstraints}
-          onRefresh={() => onSyncField?.('technicalConstraints')}
-          onChange={(val) => updateField('technicalConstraints', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-deliverables"
-          label="10. Deliverables"
-          items={brief.deliverables}
-          edited={editedFields.deliverables}
-          stale={staleFields.deliverables}
-          onRefresh={() => onSyncField?.('deliverables')}
-          onChange={(val) => updateField('deliverables', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-dependencies"
-          label="11. Dependencies"
-          items={brief.dependencies}
-          edited={editedFields.dependencies}
-          onChange={(val) => updateField('dependencies', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-questions"
-          label="12. Clarification Questions"
-          items={brief.clarificationQuestions}
-          edited={editedFields.clarificationQuestions}
-          stale={staleFields.clarificationQuestions}
-          onRefresh={() => onSyncField?.('clarificationQuestions')}
-          onChange={(val) => updateField('clarificationQuestions', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-assumptions"
-          label="13. Assumptions Requiring Confirmation"
-          items={brief.assumptionsRequiringConfirmation}
-          edited={editedFields.assumptionsRequiringConfirmation}
-          onChange={(val) => updateField('assumptionsRequiringConfirmation', val)}
-        />
-
-        <TextFieldEditor
-          id="brief-acceptance"
-          label="14. Acceptance Criteria"
-          value={brief.acceptanceCriteria}
-          edited={editedFields.acceptanceCriteria}
-          onChange={(val) => updateField('acceptanceCriteria', val)}
-        />
-
-        <ListFieldEditor
-          id="brief-open-decisions"
-          label="15. Open Decisions"
-          items={brief.openDecisions}
-          edited={editedFields.openDecisions}
-          stale={staleFields.openDecisions}
-          onRefresh={() => onSyncField?.('openDecisions')}
-          onChange={(val) => updateField('openDecisions', val)}
-        />
-
-        <div className="lg:col-span-2">
-          <TextFieldEditor
-            id="brief-timeline"
-            label="Timeline and Milestones"
-            value={brief.timelineAndMilestones}
-            edited={editedFields.timelineAndMilestones}
-            onChange={(val) => updateField('timelineAndMilestones', val)}
+        <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-2">
+          <ListFieldEditor
+            id="brief-confirmed-requirements"
+            label="4. Confirmed Requirements (Verified)"
+            items={brief.confirmedRequirements}
+            edited={editedFields.confirmedRequirements}
+            stale={staleFields.confirmedRequirements}
+            onRefresh={() => onSyncField?.('confirmedRequirements')}
+            onChange={(val) => updateField('confirmedRequirements', val)}
           />
+          <ListFieldEditor
+            id="brief-unclear-requirements"
+            label="5. Unclear Requirements"
+            items={brief.unclearRequirements}
+            edited={editedFields.unclearRequirements}
+            stale={staleFields.unclearRequirements}
+            onRefresh={() => onSyncField?.('unclearRequirements')}
+            onChange={(val) => updateField('unclearRequirements', val)}
+          />
+          <ListFieldEditor
+            id="brief-missing-info"
+            label="6. Missing Information"
+            items={brief.missingInformation}
+            edited={editedFields.missingInformation}
+            stale={staleFields.missingInformation}
+            onRefresh={() => onSyncField?.('missingInformation')}
+            onChange={(val) => updateField('missingInformation', val)}
+          />
+          <ListFieldEditor
+            id="brief-functional"
+            label="7. Functional Requirements (Draft)"
+            items={brief.functionalRequirements}
+            edited={editedFields.functionalRequirements}
+            stale={staleFields.functionalRequirements}
+            onRefresh={() => onSyncField?.('functionalRequirements')}
+            onChange={(val) => updateField('functionalRequirements', val)}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-2">
+          <ListFieldEditor
+            id="brief-non-functional"
+            label="8. Design & Non-Functional Requirements"
+            items={brief.nonFunctionalRequirements}
+            edited={editedFields.nonFunctionalRequirements}
+            onChange={(val) => updateField('nonFunctionalRequirements', val)}
+          />
+          <ListFieldEditor
+            id="brief-technical"
+            label="9. Technical Constraints"
+            items={brief.technicalConstraints}
+            edited={editedFields.technicalConstraints}
+            stale={staleFields.technicalConstraints}
+            onRefresh={() => onSyncField?.('technicalConstraints')}
+            onChange={(val) => updateField('technicalConstraints', val)}
+          />
+          <ListFieldEditor
+            id="brief-deliverables"
+            label="10. Deliverables"
+            items={brief.deliverables}
+            edited={editedFields.deliverables}
+            stale={staleFields.deliverables}
+            onRefresh={() => onSyncField?.('deliverables')}
+            onChange={(val) => updateField('deliverables', val)}
+          />
+          <ListFieldEditor
+            id="brief-dependencies"
+            label="11. Dependencies & Content Responsibilities"
+            items={brief.dependencies}
+            edited={editedFields.dependencies}
+            onChange={(val) => updateField('dependencies', val)}
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 p-4 sm:p-5 lg:grid-cols-2">
+          <ListFieldEditor
+            id="brief-questions"
+            label="12. Clarification Questions"
+            items={brief.clarificationQuestions}
+            edited={editedFields.clarificationQuestions}
+            stale={staleFields.clarificationQuestions}
+            onRefresh={() => onSyncField?.('clarificationQuestions')}
+            onChange={(val) => updateField('clarificationQuestions', val)}
+          />
+          <ListFieldEditor
+            id="brief-assumptions"
+            label="13. Assumptions Requiring Confirmation"
+            items={brief.assumptionsRequiringConfirmation}
+            edited={editedFields.assumptionsRequiringConfirmation}
+            onChange={(val) => updateField('assumptionsRequiringConfirmation', val)}
+          />
+          <TextFieldEditor
+            id="brief-acceptance"
+            label="14. Acceptance Criteria"
+            value={brief.acceptanceCriteria}
+            edited={editedFields.acceptanceCriteria}
+            onChange={(val) => updateField('acceptanceCriteria', val)}
+          />
+          <ListFieldEditor
+            id="brief-open-decisions"
+            label="15. Open Decisions"
+            items={brief.openDecisions}
+            edited={editedFields.openDecisions}
+            stale={staleFields.openDecisions}
+            onRefresh={() => onSyncField?.('openDecisions')}
+            onChange={(val) => updateField('openDecisions', val)}
+          />
+          <div className="lg:col-span-2">
+            <TextFieldEditor
+              id="brief-timeline"
+              label="Timeline and Milestones"
+              value={brief.timelineAndMilestones}
+              edited={editedFields.timelineAndMilestones}
+              onChange={(val) => updateField('timelineAndMilestones', val)}
+            />
+          </div>
         </div>
       </div>
     </section>

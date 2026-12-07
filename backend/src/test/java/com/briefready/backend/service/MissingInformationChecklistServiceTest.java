@@ -172,6 +172,68 @@ class MissingInformationChecklistServiceTest {
         assertFalse(hasId(items, "web-payments"));
     }
 
+    @Test
+    void suppressesExplicitlyStatedAudienceRegistrationPaymentsAndSupportsWordBoundaries() {
+        // Test 2: "Create an e-commerce website with user registration and Stripe payments."
+        List<MissingChecklistItem> ecommerceConfigured = service.evaluate(
+            "Create an e-commerce website with user registration and Stripe payments.",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(
+                confirmed("E-commerce website", "e-commerce website"),
+                confirmed("User registration", "user registration"),
+                confirmed("Stripe payments", "Stripe payments")
+            )
+        );
+        assertFalse(hasId(ecommerceConfigured, "web-payments"), "Stripe payment processor already stated");
+        assertFalse(hasId(ecommerceConfigured, "web-roles-auth"), "User registration already stated");
+        assertTrue(hasId(ecommerceConfigured, "web-pages"));
+
+        // Test 3: "Develop a mobile application for students with attendance tracking."
+        List<MissingChecklistItem> studentMobile = service.evaluate(
+            "Develop a mobile application for students with attendance tracking.",
+            ProjectType.MOBILE_APP,
+            List.of(
+                confirmed("Mobile application", "mobile application"),
+                confirmed("Students target audience", "for students"),
+                confirmed("Attendance tracking", "attendance tracking")
+            )
+        );
+        assertFalse(hasId(studentMobile, "mobile-audience"), "Students audience must not be flagged missing");
+        assertFalse(hasId(studentMobile, "web-payments"));
+        assertFalse(studentMobile.stream().anyMatch(i -> i.id().contains("payment")));
+
+        // Word-boundary check: "display" must not trigger payment detection; "cartoon" must not trigger cart
+        List<MissingChecklistItem> informationalDisplaySite = service.evaluate(
+            "Build a website to display cartoon artwork.",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(confirmed("Display cartoon artwork", "display cartoon artwork"))
+        );
+        assertFalse(hasId(informationalDisplaySite, "web-payments"));
+    }
+
+    @Test
+    void separatesContentOwnershipFromDynamicStorageAndTreatsBasicWebsiteAuthAsConditional() {
+        // Basic website: content ownership present, dynamic CMS/DB absent, auth conditional
+        List<MissingChecklistItem> basicWebsite = service.evaluate(
+            "Build a modern website quickly.",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(confirmed("Build a website", "website"))
+        );
+        assertTrue(hasId(basicWebsite, "web-content-ownership"));
+        assertFalse(hasId(basicWebsite, "web-dynamic-storage"), "Simple static site must not assume DB/CMS storage");
+        assertEquals(DecisionCategory.CONDITIONAL_DECISION, findById(basicWebsite, "web-roles-auth").decisionCategory());
+
+        // Website with dynamic catalog/dashboard/accounts activates dynamic storage AND IMPORTANT auth
+        List<MissingChecklistItem> dashboardSite = service.evaluate(
+            "Build a website with user accounts and a customer dashboard.",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(confirmed("User accounts and dashboard", "user accounts and a customer dashboard"))
+        );
+        assertTrue(hasId(dashboardSite, "web-content-ownership"));
+        assertTrue(hasId(dashboardSite, "web-dynamic-storage"));
+        assertEquals(DecisionCategory.IMPORTANT_IMPLEMENTATION_DECISION, findById(dashboardSite, "web-roles-auth").decisionCategory());
+    }
+
     private VerifiedRequirement confirmed(String req, String quote) {
         return new VerifiedRequirement(
             req,
