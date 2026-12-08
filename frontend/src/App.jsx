@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
   analyzeRequest,
   MAX_REQUEST_LENGTH,
   SAMPLE_CLIENT_REQUEST,
 } from './api/analysisClient';
+import ConfirmDialog from './components/ConfirmDialog';
 import CopyActionsBar from './components/CopyActionsBar';
 import DeliverablesSection from './components/DeliverablesSection';
 import EditableBriefSection from './components/EditableBriefSection';
@@ -38,6 +39,59 @@ export default function App() {
   const [selectedItem, setSelectedItem] = useState(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
+  const [confirmState, setConfirmState] = useState(null);
+
+  useEffect(() => {
+    if (!analysis || typeof window === 'undefined' || typeof document === 'undefined') {
+      return undefined;
+    }
+
+    const sectionPairs = [
+      ['overview', 'overview-section'],
+      ['requirements', 'requirements-section'],
+      ['missing', 'missing-section'],
+      ['questions', 'questions-section'],
+      ['deliverables', 'deliverables-section'],
+      ['brief', 'brief-section'],
+    ];
+
+    const updateActiveFromScroll = () => {
+      const anchorOffset = Math.max(160, Math.round(window.innerHeight * 0.35));
+      let current = 'overview';
+      for (const [sectionId, elementId] of sectionPairs) {
+        const el = document.getElementById(elementId);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (rect.top <= anchorOffset) {
+          current = sectionId;
+        }
+      }
+      setActiveSection(current);
+    };
+
+    let observer = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        () => {
+          updateActiveFromScroll();
+        },
+        {
+          rootMargin: '-100px 0px -65% 0px',
+          threshold: [0, 0.1, 0.5],
+        }
+      );
+      for (const [, elementId] of sectionPairs) {
+        const el = document.getElementById(elementId);
+        if (el) observer.observe(el);
+      }
+    }
+
+    window.addEventListener('scroll', updateActiveFromScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateActiveFromScroll);
+      observer?.disconnect();
+    };
+  }, [analysis]);
 
   const counts = useMemo(
     () => (analysis ? recalculateCounts(analysis.requirements) : null),
@@ -116,14 +170,31 @@ export default function App() {
     }
   };
 
-  const handleClear = () => {
+  const performClear = () => {
     setRawText('');
     setProjectType('AUTO_DETECT');
     setValidationError('');
     setApiError('');
   };
 
-  const handleReset = () => {
+  const handleClear = () => {
+    if (rawText.trim()) {
+      setConfirmState({
+        title: 'Clear entered request text?',
+        message: 'All text currently in the Original Client Message field will be removed.',
+        confirmLabel: 'Clear request',
+        tone: 'warning',
+        onConfirm: () => {
+          setConfirmState(null);
+          performClear();
+        },
+      });
+      return;
+    }
+    performClear();
+  };
+
+  const performReset = () => {
     setOriginalAnalysis(null);
     setAnalysis(null);
     setEditedBriefFields({});
@@ -140,10 +211,44 @@ export default function App() {
     }
   };
 
-  const handleLoadSample = () => {
+  const handleReset = () => {
+    if (analysis || rawText.trim()) {
+      setConfirmState({
+        title: 'Start a new analysis?',
+        message: 'This clears the current client request, extracted findings, and any unsaved Project Brief edits.',
+        confirmLabel: 'Start new analysis',
+        tone: 'danger',
+        onConfirm: () => {
+          setConfirmState(null);
+          performReset();
+        },
+      });
+      return;
+    }
+    performReset();
+  };
+
+  const performLoadSample = () => {
     setRawText(SAMPLE_CLIENT_REQUEST);
     setValidationError('');
     setApiError('');
+  };
+
+  const handleLoadSample = () => {
+    if (rawText.trim() && rawText !== SAMPLE_CLIENT_REQUEST) {
+      setConfirmState({
+        title: 'Replace current request with sample text?',
+        message: 'Your current client request text will be overwritten by the sample request.',
+        confirmLabel: 'Load sample',
+        tone: 'warning',
+        onConfirm: () => {
+          setConfirmState(null);
+          performLoadSample();
+        },
+      });
+      return;
+    }
+    performLoadSample();
   };
 
   const handleNavigateSection = (sectionId, elementId) => {
@@ -442,7 +547,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <CopyActionsBar analysis={analysis} onReset={handleReset} />
+                <CopyActionsBar analysis={analysis} />
 
                 <ExecutiveSummaryPanel
                   analysis={analysis}
@@ -521,6 +626,16 @@ export default function App() {
           />
         </div>
       </div>
+
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Confirm'}
+        tone={confirmState?.tone || 'warning'}
+        onConfirm={() => confirmState?.onConfirm?.()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

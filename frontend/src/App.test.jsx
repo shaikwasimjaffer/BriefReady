@@ -238,8 +238,10 @@ describe('BriefReady App', () => {
     });
     expect(await screen.findByText('Copied!')).toBeInTheDocument();
 
-    // Reset and start new analysis
-    fireEvent.click(screen.getAllByRole('button', { name: /new analysis/i })[0]);
+    // Reset and start new analysis (confirms destructive reset dialog)
+    fireEvent.click(screen.getByRole('button', { name: /new analysis/i }));
+    expect(screen.getByRole('dialog', { name: /start a new analysis/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /start new analysis/i }));
     expect(screen.queryByText(/executive summary/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/original client message/i)).toHaveValue('');
   });
@@ -365,7 +367,8 @@ describe('BriefReady App', () => {
     expect(screen.getByLabelText(/9\. Technical Constraints/i)).toHaveValue('To be confirmed.');
     expect(screen.getByLabelText(/7\. Functional Requirements/i)).toHaveValue('To be confirmed.');
 
-    // Edit question 1, remove question 2 (does not delete question 1), edit brief objective, edit deliverable title
+    // Edit question 1 via explicit Edit mode, remove question 2 (does not delete question 1), edit brief objective, edit deliverable title
+    fireEvent.click(screen.getByRole('button', { name: 'Edit question 1' }));
     fireEvent.change(screen.getByLabelText('Clarification question 1'), {
       target: { value: 'What is your exact launch deadline date?' },
     });
@@ -711,12 +714,12 @@ describe('BriefReady App', () => {
     expect(screen.getByText('Requirement #1')).toBeInTheDocument();
     expect(screen.getByText('Highlight [10..28)')).toBeInTheDocument();
 
-    // Select clarification question -> PropertiesPanel inspects Question #1
+    // Select clarification question -> PropertiesPanel inspects Question #1 and display text updates cleanly from Inspector
     fireEvent.click(screen.getByLabelText('Clarification question 1'));
     expect(screen.getByText('Question #1')).toBeInTheDocument();
     const inspectorQInput = screen.getByLabelText('Inspector clarification question');
     fireEvent.change(inspectorQInput, { target: { value: 'Which Android and iOS versions are required?' } });
-    expect(screen.getByLabelText('Clarification question 1')).toHaveValue(
+    expect(screen.getByLabelText('Clarification question 1')).toHaveTextContent(
       'Which Android and iOS versions are required?'
     );
 

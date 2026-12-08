@@ -49,10 +49,10 @@ export default function DeliverablesSection({
         </div>
         <div className="flex flex-wrap gap-1.5 text-[11px]">
           <span className="rounded border border-emerald-200 bg-[#DFF4E8] px-2 py-0.5 font-medium text-emerald-900">
-            Confirmed: {confirmedCount}
+            Scope Confirmed: {confirmedCount}
           </span>
           <span className="rounded border border-amber-200 bg-[#FFF2D6] px-2 py-0.5 font-medium text-amber-900">
-            To be confirmed: {proposedCount}
+            Scope TBC: {proposedCount}
           </span>
         </div>
       </div>
@@ -63,51 +63,67 @@ export default function DeliverablesSection({
         <div className="divide-y divide-[#E5E7EB]">
           {deliverables.map((item, idx) => {
             const isSelected = selectedIndex === idx;
+            const displayTitle = item.title || item.description;
+            const hasDistinctDescription = Boolean(item.description && item.title && item.description !== item.title);
             return (
               <div
                 key={item.id || idx}
                 onClick={() => onSelectDeliverable?.(idx)}
-                className={`cursor-pointer px-4 py-3 transition sm:px-5 ${
+                className={`cursor-pointer px-4 py-3.5 transition sm:px-5 ${
                   isSelected ? 'border-l-2 border-l-[#7776D8] bg-[#F0F0FF]/55' : 'hover:bg-[#F7F8FC]/80'
                 }`}
               >
-                <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start">
-                  <div className="flex flex-1 items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`Mark deliverable ${item.description} complete`}
-                      checked={Boolean(item.completed)}
-                      onClick={(e) => e.stopPropagation()}
-                      onChange={() => onToggleDeliverable(idx)}
-                      className="mt-1.5 h-4 w-4 rounded border-[#E5E7EB] text-[#5B5AC7] focus:ring-[#7776D8]"
-                    />
-                    <div className="flex-1 space-y-1.5">
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <input
                         type="text"
                         aria-label={`Deliverable title ${idx + 1}`}
-                        value={item.title || item.description}
+                        value={displayTitle}
                         onClick={(e) => {
                           e.stopPropagation();
                           onSelectDeliverable?.(idx);
                         }}
                         onFocus={() => onSelectDeliverable?.(idx)}
                         onChange={(e) => onUpdateDeliverableTitle(idx, e.target.value)}
-                        className={`w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-semibold focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 ${
+                        className={`w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 ${
                           item.completed ? 'text-[#98A2B3] line-through' : 'text-[#202939]'
                         }`}
                       />
+                    </div>
+
+                    {hasDistinctDescription && (
                       <input
                         type="text"
                         aria-label={`Deliverable description ${idx + 1}`}
                         value={item.description}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => onUpdateDeliverable(idx, e.target.value)}
-                        className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] text-[#667085] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
+                        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/60 px-2.5 py-1 text-xs text-[#667085] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
                       />
-                    </div>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pl-6 sm:justify-end sm:pl-0">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 lg:pt-0.5">
+                    <label
+                      onClick={(e) => e.stopPropagation()}
+                      title="Track delivery completion independently from scope confirmation"
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                        item.completed
+                          ? 'border-emerald-200 bg-[#DFF4E8]/70 text-emerald-900'
+                          : 'border-[#E5E7EB] bg-[#F7F8FC] text-[#667085] hover:bg-white'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Mark deliverable ${item.description} complete`}
+                        checked={Boolean(item.completed)}
+                        onChange={() => onToggleDeliverable(idx)}
+                        className="h-3.5 w-3.5 rounded border-[#E5E7EB] text-[#5B5AC7] focus:ring-[#7776D8]"
+                      />
+                      <span>{item.completed ? 'Completed' : 'Mark complete'}</span>
+                    </label>
+
                     <select
                       aria-label={`Deliverable status ${idx + 1}`}
                       value={item.status || 'To be confirmed'}
@@ -142,9 +158,10 @@ export default function DeliverablesSection({
                         (onInspectDeliverable || onSelectDeliverable)?.(idx);
                       }}
                       aria-label={`Inspect deliverable ${idx + 1}`}
-                      className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0] xl:hidden"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0]"
                     >
                       <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+                      <span>Inspect</span>
                     </button>
 
                     <button
@@ -154,7 +171,7 @@ export default function DeliverablesSection({
                         onRemoveDeliverable(idx);
                       }}
                       aria-label={`Remove deliverable ${item.description}`}
-                      className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     >
                       <Trash2 className="h-3 w-3" aria-hidden="true" />
                       <span>Remove</span>
@@ -165,7 +182,7 @@ export default function DeliverablesSection({
                 {(item.sourceRequirementOrReason ||
                   item.relatedClarification ||
                   (item.includedFunctionalFeatures && item.includedFunctionalFeatures.length > 0)) && (
-                  <div className="mt-2 space-y-1.5 pl-7 text-[11px] text-[#667085]">
+                  <div className="mt-2.5 space-y-2 text-[11px] text-[#667085]">
                     {item.sourceRequirementOrReason && (
                       <p>
                         <span className="font-medium text-[#202939]">Source:</span> {item.sourceRequirementOrReason}

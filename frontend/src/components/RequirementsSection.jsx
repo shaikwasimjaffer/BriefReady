@@ -92,176 +92,162 @@ export default function RequirementsSection({
       {requirements.length === 0 ? (
         <p className="p-5 text-xs text-[#667085]">No requirements remain in this list.</p>
       ) : (
-        <div>
-          <div className="hidden border-b border-[#E5E7EB] bg-[#F7F8FC]/80 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-[#667085] md:grid md:grid-cols-12 md:gap-3 sm:px-5">
-            <div className="md:col-span-4">Requirement</div>
-            <div className="md:col-span-2">Classification</div>
-            <div className="md:col-span-2">Category</div>
-            <div className="md:col-span-2">Evidence</div>
-            <div className="md:col-span-2 text-right">Verification &amp; Actions</div>
-          </div>
+        <div className="divide-y divide-[#E5E7EB]">
+          {requirements.map((item, index) => {
+            const evidence = item.sourceEvidence || {};
+            const verificationStatus = evidence.verificationStatus || 'UNVERIFIED';
+            const verificationLabel = VERIFICATION_LABELS[verificationStatus] || verificationStatus;
+            const isModified = Boolean(item.userEditedText || item.userReclassified || item.userEdited);
+            const isSelected = selectedIndex === index;
 
-          <div className="divide-y divide-[#E5E7EB]">
-            {requirements.map((item, index) => {
-              const evidence = item.sourceEvidence || {};
-              const verificationStatus = evidence.verificationStatus || 'UNVERIFIED';
-              const verificationLabel = VERIFICATION_LABELS[verificationStatus] || verificationStatus;
-              const isModified = Boolean(item.userEditedText || item.userReclassified || item.userEdited);
-              const isSelected = selectedIndex === index;
+            return (
+              <div
+                key={item.id || `req-${index}`}
+                onClick={() => onSelectRequirement?.(index)}
+                className={`cursor-pointer px-4 py-3.5 transition sm:px-5 ${
+                  isSelected
+                    ? 'border-l-2 border-l-[#7776D8] bg-[#F0F0FF]/55'
+                    : 'hover:bg-[#F7F8FC]/80'
+                }`}
+              >
+                {/* Primary tier: Requirement title, explanation, classification & actions */}
+                <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <input
+                      type="text"
+                      aria-label={`Requirement description ${index + 1}`}
+                      value={item.requirement}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectRequirement?.(index);
+                      }}
+                      onFocus={() => onSelectRequirement?.(index)}
+                      onChange={(e) => onUpdateRequirement(index, e.target.value)}
+                      className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#202939] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
+                    />
 
-              return (
-                <div
-                  key={item.id || `req-${index}`}
-                  onClick={() => onSelectRequirement?.(index)}
-                  className={`cursor-pointer px-4 py-3 transition sm:px-5 ${
-                    isSelected
-                      ? 'border-l-2 border-l-[#7776D8] bg-[#F0F0FF]/55'
-                      : 'hover:bg-[#F7F8FC]/80'
-                  }`}
-                >
-                  <div className="grid grid-cols-1 gap-2.5 md:grid-cols-12 md:items-start md:gap-3">
-                    <div className="space-y-1.5 md:col-span-4">
-                      <input
-                        type="text"
-                        aria-label={`Requirement description ${index + 1}`}
-                        value={item.requirement}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectRequirement?.(index);
-                        }}
-                        onFocus={() => onSelectRequirement?.(index)}
-                        onChange={(e) => onUpdateRequirement(index, e.target.value)}
-                        className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#202939] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
-                      />
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
-                          {isModified ? 'Edited by user' : 'AI extracted'}
-                        </span>
-                        {isModified && (
-                          <span
-                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-                              item.editReviewed
-                                ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
-                                : 'border-amber-200 bg-[#FFF2D6] text-amber-900'
-                            }`}
-                          >
-                            {item.editReviewed ? 'Edit Reviewed' : 'Edited — Re-review required'}
-                          </span>
-                        )}
-                        {item.originalClassification && item.originalClassification !== item.classification && (
-                          <span className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] text-[#667085]">
-                            Server: {item.originalClassification}
-                          </span>
-                        )}
-                      </div>
-
-                      {item.originalRequirement && item.originalRequirement !== item.requirement && (
-                        <p className="text-[11px] text-[#667085]">
-                          Original server-extracted text: &ldquo;{item.originalRequirement}&rdquo;
-                        </p>
-                      )}
-                      {item.reason && <p className="text-[11px] leading-snug text-[#667085]">{item.reason}</p>}
-                    </div>
-
-                    <div className="flex items-center justify-between md:col-span-2 md:block">
-                      <span className="text-[11px] font-medium text-[#667085] md:hidden">Classification</span>
-                      <select
-                        aria-label={`Classification for requirement ${index + 1}`}
-                        value={item.classification}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => onReclassifyRequirement(index, e.target.value)}
-                        className={`rounded-md border px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#7776D8]/30 ${
-                          CLASSIFICATION_STYLES[item.classification] || CLASSIFICATION_STYLES.MISSING
-                        }`}
-                      >
-                        <option value="CONFIRMED">CONFIRMED</option>
-                        <option value="UNCLEAR">UNCLEAR</option>
-                        <option value="MISSING">MISSING</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-center justify-between md:col-span-2 md:block">
-                      <span className="text-[11px] font-medium text-[#667085] md:hidden">Category</span>
-                      {item.semanticCategory ? (
-                        <span className="inline-flex rounded-md border border-[#7776D8]/25 bg-[#F0F0FF] px-2 py-0.5 text-[11px] font-medium text-[#4F4EC0]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
+                        {isModified ? 'Edited by user' : 'AI extracted'}
+                      </span>
+                      {item.semanticCategory && (
+                        <span className="inline-flex rounded border border-[#7776D8]/25 bg-[#F0F0FF] px-1.5 py-0.5 text-[10px] font-medium text-[#4F4EC0]">
                           {SEMANTIC_CATEGORY_LABELS[item.semanticCategory] || item.semanticCategory}
                         </span>
-                      ) : (
-                        <span className="text-[11px] text-[#98A2B3]">—</span>
                       )}
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <span className="mb-0.5 block text-[11px] font-medium text-[#667085] md:hidden">Evidence</span>
-                      {evidence.sourceQuote ? (
-                        <div className="break-words text-[11px] text-[#202939]">
-                          <span className="font-mono text-[#202939]">&ldquo;{evidence.sourceQuote}&rdquo;</span>
-                          {evidence.sourceStart != null && evidence.sourceEnd != null && (
-                            <span
-                              title="Zero-based UTF-16 code-unit positions [start..end)"
-                              className="ml-1.5 font-mono text-[10px] text-[#98A2B3]"
-                            >
-                              [{evidence.sourceStart}..{evidence.sourceEnd})
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-[11px] text-[#98A2B3]">
-                          {item.classification === 'MISSING' ? 'No source quote needed' : 'No quote captured'}
+                      {isModified && (
+                        <span
+                          className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                            item.editReviewed
+                              ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
+                              : 'border-amber-200 bg-[#FFF2D6] text-amber-900'
+                          }`}
+                        >
+                          {item.editReviewed ? 'Edit Reviewed' : 'Edited — Re-review required'}
+                        </span>
+                      )}
+                      {item.originalClassification && item.originalClassification !== item.classification && (
+                        <span className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] text-[#667085]">
+                          Server: {item.originalClassification}
                         </span>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 md:col-span-2 md:flex-col md:items-end">
-                      <span
-                        title={
-                          verificationStatus === 'NOT_APPLICABLE'
-                            ? 'Source quotation verification does not apply to omitted decisions marked MISSING.'
-                            : undefined
-                        }
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
-                          VERIFICATION_STYLES[verificationStatus] || VERIFICATION_STYLES.UNVERIFIED
-                        }`}
-                      >
-                        {(verificationStatus === 'VERIFIED' || verificationStatus === 'POSITION_CORRECTED') && (
-                          <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                        )}
-                        {verificationStatus === 'UNVERIFIED' && <ShieldX className="h-3 w-3" aria-hidden="true" />}
-                        {verificationStatus === 'NOT_APPLICABLE' && (
-                          <HelpCircle className="h-3 w-3" aria-hidden="true" />
-                        )}
-                        {verificationLabel}
-                      </span>
-
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            (onInspectRequirement || onSelectRequirement)?.(index);
-                          }}
-                          aria-label={`Inspect requirement ${index + 1}`}
-                          className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-[11px] font-medium text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0]"
-                        >
-                          <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
-                          <span className="xl:hidden">Inspect</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onRemoveRequirement(index);
-                          }}
-                          aria-label={`Remove requirement ${item.requirement}`}
-                          className="inline-flex items-center gap-1 rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span>Remove</span>
-                        </button>
-                      </div>
-                    </div>
+                    {item.originalRequirement && item.originalRequirement !== item.requirement && (
+                      <p className="text-[11px] text-[#667085]">
+                        Original server-extracted text: &ldquo;{item.originalRequirement}&rdquo;
+                      </p>
+                    )}
+                    {item.reason && <p className="text-xs leading-relaxed text-[#667085]">{item.reason}</p>}
                   </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:pt-0.5">
+                    <select
+                      aria-label={`Classification for requirement ${index + 1}`}
+                      value={item.classification}
+                      onClick={(e) => e.stopPropagation()}
+                      onChange={(e) => onReclassifyRequirement(index, e.target.value)}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#7776D8]/30 ${
+                        CLASSIFICATION_STYLES[item.classification] || CLASSIFICATION_STYLES.MISSING
+                      }`}
+                    >
+                      <option value="CONFIRMED">CONFIRMED</option>
+                      <option value="UNCLEAR">UNCLEAR</option>
+                      <option value="MISSING">MISSING</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        (onInspectRequirement || onSelectRequirement)?.(index);
+                      }}
+                      aria-label={`Inspect requirement ${index + 1}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0]"
+                    >
+                      <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+                      <span>Inspect</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveRequirement(index);
+                      }}
+                      aria-label={`Remove requirement ${item.requirement}`}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                    >
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Remove</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Supporting tier: Full verbatim source quotation + deterministic verification */}
+                <div className="mt-2.5 flex flex-col gap-2 rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/75 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    {evidence.sourceQuote ? (
+                      <div className="break-words text-xs text-[#202939]">
+                        <span className="mr-1.5 text-[10px] font-semibold uppercase tracking-wide text-[#98A2B3]">
+                          Quote:
+                        </span>
+                        <span className="font-mono text-[11px] text-[#202939]">&ldquo;{evidence.sourceQuote}&rdquo;</span>
+                        {evidence.sourceStart != null && evidence.sourceEnd != null && (
+                          <span
+                            title="Zero-based UTF-16 code-unit positions [start..end)"
+                            className="ml-1.5 font-mono text-[10px] text-[#98A2B3]"
+                          >
+                            [{evidence.sourceStart}..{evidence.sourceEnd})
+                          </span>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-[11px] text-[#98A2B3]">
+                        {item.classification === 'MISSING' ? 'No source quote needed' : 'No quote captured'}
+                      </span>
+                    )}
+                  </div>
+
+                  <span
+                    title={
+                      verificationStatus === 'NOT_APPLICABLE'
+                        ? 'Source quotation verification does not apply to omitted decisions marked MISSING.'
+                        : undefined
+                    }
+                    className={`inline-flex shrink-0 items-center gap-1 self-start rounded-md border px-2 py-0.5 text-[10px] font-semibold sm:self-center ${
+                      VERIFICATION_STYLES[verificationStatus] || VERIFICATION_STYLES.UNVERIFIED
+                    }`}
+                  >
+                    {(verificationStatus === 'VERIFIED' || verificationStatus === 'POSITION_CORRECTED') && (
+                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {verificationStatus === 'UNVERIFIED' && <ShieldX className="h-3 w-3" aria-hidden="true" />}
+                    {verificationStatus === 'NOT_APPLICABLE' && (
+                      <HelpCircle className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {verificationLabel}
+                  </span>
+                </div>
 
                   {(isModified || evidence.verificationWarning) && (
                     <div className="mt-2 space-y-1.5">
@@ -310,7 +296,6 @@ export default function RequirementsSection({
               );
             })}
           </div>
-        </div>
       )}
     </section>
   );

@@ -4,6 +4,7 @@
   :root {
     --br-bg: #F7F8FC;
     --br-surface: #FFFFFF;
+    --br-surface-subtle: #F9FAFB;
     --br-text-primary: #202939;
     --br-text-secondary: #667085;
     --br-text-muted: #98A2B3;
@@ -14,6 +15,8 @@
     --br-blue: #4F7CCF;
     --br-green-soft: #DFF4E8;
     --br-amber-soft: #FFF2D6;
+    --br-radius-md: 0.5rem;
+    --br-radius-lg: 0.75rem;
   }
 
   html {
@@ -21,6 +24,10 @@
     color: var(--br-text-primary);
     background-color: var(--br-bg);
     scroll-behavior: smooth;
+  }
+
+  section[id] {
+    scroll-margin-top: 4.5rem;
   }
 
   button:not(:disabled),

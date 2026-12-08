@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   HelpCircle,
   Layers,
@@ -70,6 +72,8 @@ export default function PropertiesPanel({
   onCloseDrawer,
 }) {
   const [copiedQuestion, setCopiedQuestion] = useState(false);
+  const [showMissingSummary, setShowMissingSummary] = useState(false);
+  const [showHighQuestions, setShowHighQuestions] = useState(true);
 
   const selectedRequirement =
     selectedItem?.type === 'requirement' && analysis?.requirements?.[selectedItem.index]
@@ -440,68 +444,98 @@ export default function PropertiesPanel({
 
         {counts && (
           <PropertyRow label="Requirement Distribution">
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#667085]">Confirmed</span>
-                <span className="font-semibold tabular-nums text-emerald-800">{counts.confirmed}</span>
+            <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+              <div className="rounded-md border border-emerald-200 bg-[#DFF4E8]/60 px-2.5 py-1.5">
+                <p className="text-[10px] font-medium text-emerald-800">Confirmed</p>
+                <p className="text-sm font-semibold tabular-nums text-emerald-950">{counts.confirmed}</p>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#667085]">Unclear</span>
-                <span className="font-semibold tabular-nums text-amber-800">{counts.unclear}</span>
+              <div className="rounded-md border border-amber-200 bg-[#FFF2D6]/70 px-2.5 py-1.5">
+                <p className="text-[10px] font-medium text-amber-800">Unclear</p>
+                <p className="text-sm font-semibold tabular-nums text-amber-950">{counts.unclear}</p>
               </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-[#667085]">Missing (Extracted)</span>
-                <span className="font-semibold tabular-nums text-[#202939]">{counts.missing}</span>
+              <div className="rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1.5">
+                <p className="text-[10px] font-medium text-[#667085]">Missing</p>
+                <p className="text-sm font-semibold tabular-nums text-[#202939]">{counts.missing}</p>
               </div>
-              <div className="flex items-center justify-between border-t border-[#E5E7EB] pt-1.5 text-xs">
-                <span className="text-[#667085]">Verified Quotations</span>
-                <span className="font-semibold tabular-nums text-[#1D4ED8]">{counts.verified}</span>
+              <div className="rounded-md border border-sky-200 bg-[#EFF6FF] px-2.5 py-1.5">
+                <p className="text-[10px] font-medium text-[#1D4ED8]">Verified Quotes</p>
+                <p className="text-sm font-semibold tabular-nums text-[#1D4ED8]">{counts.verified}</p>
               </div>
-              {counts.unverified > 0 && (
-                <div className="flex items-center justify-between text-xs">
-                  <span className="text-rose-700">Unverified Quotes</span>
-                  <span className="font-semibold tabular-nums text-rose-700">{counts.unverified}</span>
-                </div>
-              )}
             </div>
+            {counts.unverified > 0 && (
+              <p className="mt-1.5 text-[11px] font-medium text-rose-700">
+                {counts.unverified} unverified quotation{counts.unverified > 1 ? 's' : ''} require review.
+              </p>
+            )}
           </PropertyRow>
         )}
 
-        <PropertyRow label="Missing Information Summary">
-          <p className="font-medium text-[#202939]">
-            {analysis.missingInformationChecklist.length} deterministic checks
-          </p>
-          <ul className="mt-1.5 space-y-1 text-[11px] text-[#667085]">
-            {analysis.missingInformationChecklist.slice(0, 4).map((m) => (
-              <li key={m.id} className="truncate">
-                &bull; {m.topic}
-              </li>
-            ))}
-          </ul>
-        </PropertyRow>
-
-        <PropertyRow label="Key Outstanding Questions">
-          {highQuestions.length === 0 ? (
-            <p className="text-[11px] text-[#667085]">
-              {(analysis.clarificationQuestions || []).length > 0
-                ? 'Select any clarification question to inspect priority and impact details.'
-                : 'No open clarification questions.'}
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              {highQuestions.slice(0, 3).map(({ q, idx }) => (
-                <button
-                  key={q.id || idx}
-                  type="button"
-                  onClick={() => onSelectQuestion?.(idx)}
-                  className="block w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC] p-2 text-left text-[11px] text-[#202939] transition hover:border-[#7776D8]/40 hover:bg-[#F0F0FF]/50"
-                >
-                  <span className="font-semibold text-rose-700">[HIGH]</span> {q.question}
-                </button>
+        <div className="py-2.5">
+          <button
+            type="button"
+            onClick={() => setShowMissingSummary((prev) => !prev)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+              Missing Checks ({analysis.missingInformationChecklist.length})
+            </span>
+            {showMissingSummary ? (
+              <ChevronDown className="h-3.5 w-3.5 text-[#98A2B3]" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-[#98A2B3]" aria-hidden="true" />
+            )}
+          </button>
+          {showMissingSummary && (
+            <ul className="mt-2 space-y-1 text-[11px] text-[#667085]">
+              {analysis.missingInformationChecklist.slice(0, 5).map((m) => (
+                <li key={m.id} className="truncate">
+                  &bull; {m.topic}
+                </li>
               ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="py-2.5">
+          <button
+            type="button"
+            onClick={() => setShowHighQuestions((prev) => !prev)}
+            className="flex w-full items-center justify-between text-left"
+          >
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+              Key HIGH Questions ({highQuestions.length})
+            </span>
+            {showHighQuestions ? (
+              <ChevronDown className="h-3.5 w-3.5 text-[#98A2B3]" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5 text-[#98A2B3]" aria-hidden="true" />
+            )}
+          </button>
+          {showHighQuestions && (
+            <div className="mt-2">
+              {highQuestions.length === 0 ? (
+                <p className="text-[11px] text-[#667085]">
+                  {(analysis.clarificationQuestions || []).length > 0
+                    ? 'Select any clarification question to inspect priority and impact details.'
+                    : 'No open clarification questions.'}
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {highQuestions.slice(0, 3).map(({ q, idx }) => (
+                    <button
+                      key={q.id || idx}
+                      type="button"
+                      onClick={() => onSelectQuestion?.(idx)}
+                      className="block w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC] p-2 text-left text-[11px] leading-snug text-[#202939] transition hover:border-[#7776D8]/40 hover:bg-[#F0F0FF]/50"
+                    >
+                      <span className="font-semibold text-rose-700">[HIGH]</span> {q.question}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
-        </PropertyRow>
+        </div>
       </div>
     );
   };
