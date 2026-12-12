@@ -403,4 +403,101 @@ class RequirementAnalysisServiceTest {
         assertEquals(com.briefready.backend.domain.SemanticCategory.FUNCTIONAL_REQUIREMENT, resp.requirements().get(2).semanticCategory());
         assertFalse(resp.requirements().stream().anyMatch(r -> r.requirement().toLowerCase().contains("play store")));
     }
+
+    @Test
+    void disambiguatesMobileWebsiteVsNativeAppAndIsolatesCafeBusinessContextAcrossAllBenchmarkPrompts() {
+        // Prompt 1: "hi i want a mobile website for cafe" even if AI misclassified MOBILE_APP and "Cafe" as functional/audience
+        String cafePrompt = "hi i want a mobile website for cafe";
+        when(aiExtractor.extract(cafePrompt, ProjectType.AUTO_DETECT)).thenReturn(new AiExtractionResult(
+            "MOBILE_APP",
+            "MEDIUM",
+            "Incorrect AI guess",
+            "Client wants a mobile website for cafe.",
+            List.of(
+                new ExtractedRequirement("Mobile website", RequirementClassification.CONFIRMED, "mobile website", null, null, "Requested digital deliverable"),
+                new ExtractedRequirement("Cafe", RequirementClassification.CONFIRMED, "cafe", null, null, "Mistaken domain label", null, com.briefready.backend.domain.SemanticCategory.FUNCTIONAL_REQUIREMENT)
+            ),
+            List.of(),
+            List.of(),
+            null
+        ));
+        AnalysisResponse cafeResp = analysisService.analyze(new AnalysisRequest(cafePrompt, ProjectType.AUTO_DETECT));
+        assertEquals("Website / Web Application", cafeResp.resolvedProjectType());
+        assertEquals("HIGH", cafeResp.projectTypeConfidence());
+        assertTrue(cafeResp.requirements().stream()
+            .anyMatch(r -> r.requirement().equals("Cafe") && r.semanticCategory() == com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT));
+        assertEquals(1, cafeResp.deliverablesChecklist().size());
+        assertEquals("Mobile website", cafeResp.deliverablesChecklist().get(0).title());
+        assertEquals(List.of("To be confirmed."), cafeResp.brief().functionalRequirements());
+        assertEquals("To be confirmed.", cafeResp.brief().targetUsers());
+        assertFalse(cafeResp.brief().deliverables().stream().anyMatch(d -> d.equalsIgnoreCase("Cafe (Confirmed)")));
+        assertTrue(cafeResp.missingInformationChecklist().stream()
+            .anyMatch(m -> m.id().equals("web-hospitality-optional") && "To be confirmed.".equals(m.status())));
+
+        // Remaining 6 disambiguation & hospitality prompts
+        List<String> benchmarkPrompts = List.of(
+            "Build an Android application for a cafe.",
+            "Create an iOS ordering app for a restaurant.",
+            "Create a responsive mobile website for a bakery.",
+            "Build a mobile-friendly website for a restaurant with online ordering.",
+            "Build a website for a cafe with table reservations.",
+            "Build a website for a cafe and allow customers to order food online."
+        );
+        List<List<ExtractedRequirement>> extractions = List.of(
+            List.of(
+                new ExtractedRequirement("Android application", RequirementClassification.CONFIRMED, "Android application", null, null, "Deliverable"),
+                new ExtractedRequirement("Cafe", RequirementClassification.CONFIRMED, "cafe", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            ),
+            List.of(
+                new ExtractedRequirement("iOS ordering app", RequirementClassification.CONFIRMED, "iOS ordering app", null, null, "Deliverable"),
+                new ExtractedRequirement("Food ordering", RequirementClassification.CONFIRMED, "ordering", null, null, "Feature"),
+                new ExtractedRequirement("Restaurant", RequirementClassification.CONFIRMED, "restaurant", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            ),
+            List.of(
+                new ExtractedRequirement("Responsive mobile website", RequirementClassification.CONFIRMED, "responsive mobile website", null, null, "Deliverable"),
+                new ExtractedRequirement("Bakery", RequirementClassification.CONFIRMED, "bakery", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            ),
+            List.of(
+                new ExtractedRequirement("Mobile-friendly website", RequirementClassification.CONFIRMED, "mobile-friendly website", null, null, "Deliverable"),
+                new ExtractedRequirement("Online ordering", RequirementClassification.CONFIRMED, "online ordering", null, null, "Feature"),
+                new ExtractedRequirement("Restaurant", RequirementClassification.CONFIRMED, "restaurant", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            ),
+            List.of(
+                new ExtractedRequirement("Website", RequirementClassification.CONFIRMED, "website", null, null, "Deliverable"),
+                new ExtractedRequirement("Table reservations", RequirementClassification.CONFIRMED, "table reservations", null, null, "Feature"),
+                new ExtractedRequirement("Cafe", RequirementClassification.CONFIRMED, "cafe", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            ),
+            List.of(
+                new ExtractedRequirement("Website", RequirementClassification.CONFIRMED, "website", null, null, "Deliverable"),
+                new ExtractedRequirement("Customers", RequirementClassification.CONFIRMED, "customers", null, null, "Audience", null, com.briefready.backend.domain.SemanticCategory.TARGET_AUDIENCE),
+                new ExtractedRequirement("Order food online", RequirementClassification.CONFIRMED, "order food online", null, null, "Feature"),
+                new ExtractedRequirement("Cafe", RequirementClassification.CONFIRMED, "cafe", null, null, "Business domain", null, com.briefready.backend.domain.SemanticCategory.BUSINESS_CONTEXT)
+            )
+        );
+        List<String> expectedTypes = List.of(
+            "Mobile Application",
+            "Mobile Application",
+            "Website / Web Application",
+            "Website / Web Application",
+            "Website / Web Application",
+            "Website / Web Application"
+        );
+
+        for (int i = 0; i < benchmarkPrompts.size(); i++) {
+            String raw = benchmarkPrompts.get(i);
+            when(aiExtractor.extract(raw, ProjectType.AUTO_DETECT)).thenReturn(new AiExtractionResult(
+                null, "HIGH", "", "", extractions.get(i), List.of(), List.of(), null
+            ));
+            AnalysisResponse resp = analysisService.analyze(new AnalysisRequest(raw, ProjectType.AUTO_DETECT));
+            assertEquals(expectedTypes.get(i), resp.resolvedProjectType(), "Prompt failed: " + raw);
+            assertFalse(resp.deliverablesChecklist().stream()
+                .anyMatch(d -> d.title().equalsIgnoreCase("Cafe") || d.title().equalsIgnoreCase("Restaurant") || d.title().equalsIgnoreCase("Bakery")));
+            if (i <= 2) {
+                assertEquals("To be confirmed.", resp.brief().targetUsers(), "Unstated audience must stay TBC for: " + raw);
+            } else if (i == 5) {
+                assertTrue(resp.brief().targetUsers().toLowerCase().contains("customer"));
+                assertTrue(resp.brief().functionalRequirements().contains("Order food online"));
+            }
+        }
+    }
 }

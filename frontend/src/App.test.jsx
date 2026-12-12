@@ -738,4 +738,166 @@ describe('BriefReady App', () => {
     fireEvent.click(screen.getByRole('button', { name: /close navigation menu/i }));
     expect(screen.queryByRole('dialog', { name: /navigation menu/i })).not.toBeInTheDocument();
   });
+
+  it('handles business context isolation, long clarification question editing/copying, empty ambiguity strip, sidebar scroll offset, and inspector collapse', async () => {
+    const longQuestion =
+      'Please clarify whether the cafe mobile website needs a live interactive menu with dietary filters, store hours and location map, table booking integration, or online pickup ordering so implementation scope can be accurately estimated before development begins.';
+
+    const cafeMock = {
+      rawRequest: 'hi i want a mobile website for cafe',
+      projectType: 'AUTO_DETECT',
+      resolvedProjectType: 'Website / Web Application',
+      projectTypeConfidence: 'HIGH',
+      projectTypeRationale: 'Explicit mobile website request.',
+      requirements: [
+        {
+          id: 'req-1',
+          requirement: 'Mobile website',
+          originalRequirement: 'Mobile website',
+          classification: 'CONFIRMED',
+          originalClassification: 'CONFIRMED',
+          semanticCategory: 'PRIMARY_PROJECT_DELIVERABLE',
+          sourceEvidence: {
+            sourceQuote: 'mobile website',
+            sourceStart: 12,
+            sourceEnd: 26,
+            verificationStatus: 'VERIFIED',
+          },
+          reason: 'Explicit product deliverable.',
+        },
+        {
+          id: 'req-2',
+          requirement: 'Cafe',
+          originalRequirement: 'Cafe',
+          classification: 'CONFIRMED',
+          originalClassification: 'CONFIRMED',
+          semanticCategory: 'BUSINESS_CONTEXT',
+          sourceEvidence: {
+            sourceQuote: 'cafe',
+            sourceStart: 31,
+            sourceEnd: 35,
+            verificationStatus: 'VERIFIED',
+          },
+          reason: 'Business domain context.',
+        },
+      ],
+      counts: { confirmed: 2, unclear: 0, missing: 0, verified: 2, positionCorrected: 0, unverified: 0 },
+      vagueExpressions: [],
+      missingInformationChecklist: [
+        {
+          id: 'web-hospitality-optional',
+          topic: 'Optional cafe/restaurant scope: menu display, hours/location, contact info, reservations & online ordering',
+          explanation: 'Confirm which hospitality capabilities are needed.',
+          whyItMatters: 'Avoids inventing unrequested features.',
+          decisionCategory: 'OPTIONAL_SCOPE_DECISION',
+          status: 'To be confirmed.',
+          relevantDimensions: ['PROJECT_SCOPE'],
+        },
+      ],
+      clarificationQuestions: [
+        {
+          id: 'q-long',
+          question: longQuestion,
+          priority: 'HIGH',
+          whyItMatters: 'Defines total site scope.',
+          impactIfUnanswered: 'Effort estimate remains uncertain.',
+          relatedRequirement: 'Hospitality scope',
+          impactDimensions: ['PROJECT_SCOPE', 'DEVELOPMENT_EFFORT'],
+        },
+      ],
+      brief: {
+        projectOverview: 'Client requests a mobile website for cafe.',
+        projectObjective: 'Build a mobile website for a cafe.',
+        targetUsers: 'To be confirmed.',
+        confirmedRequirements: ['Mobile website', 'Cafe'],
+        unclearRequirements: ['None identified.'],
+        missingInformation: [
+          'Optional cafe/restaurant scope: menu display, hours/location, contact info, reservations & online ordering',
+        ],
+        functionalRequirements: ['To be confirmed.'],
+        nonFunctionalRequirements: ['To be confirmed.'],
+        technicalConstraints: ['To be confirmed.'],
+        deliverables: ['Mobile website (Confirmed)'],
+        dependencies: ['To be confirmed.'],
+        clarificationQuestions: [`[HIGH] ${longQuestion}`],
+        assumptionsRequiringConfirmation: ['To be confirmed.'],
+        acceptanceCriteria: 'To be confirmed.',
+        openDecisions: [
+          'Optional cafe/restaurant scope: menu display, hours/location, contact info, reservations & online ordering — To be confirmed.',
+        ],
+        timelineAndMilestones: 'To be confirmed.',
+      },
+      deliverablesChecklist: [
+        {
+          id: 'del-1',
+          title: 'Mobile website',
+          description: 'Mobile website',
+          sourceRequirementOrReason: 'Confirmed primary deliverable: "mobile website"',
+          status: 'Confirmed',
+          relatedClarification: null,
+          completed: false,
+          includedFunctionalFeatures: [],
+        },
+      ],
+      humanReviewNotice: 'Human review required.',
+    };
+
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+    const scrollToSpy = vi.fn();
+    window.scrollTo = scrollToSpy;
+
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => structuredClone(cafeMock),
+    });
+
+    render(<App />);
+    fireEvent.change(screen.getByLabelText(/original client message/i), {
+      target: { value: 'hi i want a mobile website for cafe' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+
+    expect(await screen.findByText('Business Context')).toBeInTheDocument();
+
+    // Empty ambiguity state shows compact neutral strip instead of full empty panel
+    expect(screen.getByText('No unclear expressions detected in this request.')).toBeInTheDocument();
+    expect(screen.getByText('0 flagged')).toBeInTheDocument();
+
+    // Long 250+ char clarification question renders completely and edits with multiline textarea
+    const qDisplay = screen.getByLabelText('Clarification question 1');
+    expect(qDisplay.textContent).toBe(longQuestion);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit question 1' }));
+    const qTextarea = screen.getByLabelText('Clarification question 1');
+    expect(qTextarea.tagName).toBe('TEXTAREA');
+    const updatedLongQuestion = `${longQuestion} Confirm bilingual support if needed.`;
+    fireEvent.change(qTextarea, { target: { value: updatedLongQuestion } });
+    fireEvent.click(screen.getByRole('button', { name: /done editing/i }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy question 1' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(updatedLongQuestion);
+    });
+
+    // Deliverables checklist does not turn BUSINESS_CONTEXT ("Cafe") into a deliverable or leak into Functional Requirements field
+    expect(screen.getByLabelText('Deliverable title 1')).toHaveValue('Mobile website');
+    expect(screen.queryByLabelText('Deliverable title 2')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Requirement description 2')).toHaveValue('Cafe');
+    expect(screen.getByLabelText('7. Functional Requirements (Draft)')).toHaveValue('To be confirmed.');
+
+    // Sidebar section navigation uses smooth scrollTo with deterministic header offset
+    fireEvent.click(screen.getByRole('button', { name: /^project brief$/i }));
+    expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+
+    // Properties inspector can collapse and expand cleanly
+    fireEvent.click(screen.getByRole('button', { name: /collapse properties panel/i }));
+    expect(screen.getByRole('button', { name: /expand properties panel/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /expand properties panel/i }));
+    expect(screen.getByRole('button', { name: /collapse properties panel/i })).toBeInTheDocument();
+  });
 });

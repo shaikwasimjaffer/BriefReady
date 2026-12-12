@@ -234,6 +234,28 @@ class MissingInformationChecklistServiceTest {
         assertEquals(DecisionCategory.IMPORTANT_IMPLEMENTATION_DECISION, findById(dashboardSite, "web-roles-auth").decisionCategory());
     }
 
+    @Test
+    void emitsConditionalHospitalityScopeOnlyWhenHospitalityFeaturesRemainUnconfirmed() {
+        List<MissingChecklistItem> vagueCafeSite = service.evaluate(
+            "hi i want a mobile website for cafe",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(confirmed("Mobile website", "mobile website"))
+        );
+        MissingChecklistItem hospitality = findById(vagueCafeSite, "web-hospitality-optional");
+        assertEquals(DecisionCategory.OPTIONAL_SCOPE_DECISION, hospitality.decisionCategory());
+        assertEquals("To be confirmed.", hospitality.status());
+
+        List<MissingChecklistItem> reservedCafeSite = service.evaluate(
+            "Build a website for a cafe with table reservations.",
+            ProjectType.WEBSITE_WEB_APP,
+            List.of(
+                confirmed("Website", "website"),
+                confirmed("Table reservations", "table reservations")
+            )
+        );
+        assertFalse(hasId(reservedCafeSite, "web-hospitality-optional"));
+    }
+
     private VerifiedRequirement confirmed(String req, String quote) {
         return new VerifiedRequirement(
             req,

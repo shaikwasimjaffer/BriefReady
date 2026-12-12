@@ -49,7 +49,7 @@ export default function ConfirmDialog({
               <h3 id="confirm-dialog-title" className="text-sm font-semibold text-[#202939]">
                 {title}
               </h3>
-              <p id="confirm-dialog-desc" className="mt-1 text-xs leading-relaxed text-[#667085]">
+              <p id="confirm-dialog-desc" className="mt-1 text-xs leading-relaxed text-[#475467]">
                 {message}
               </p>
             </div>
@@ -58,7 +58,7 @@ export default function ConfirmDialog({
             type="button"
             onClick={onCancel}
             aria-label="Close confirmation dialog"
-            className="rounded-md p-1 text-[#667085] hover:bg-[#F7F8FC] hover:text-[#202939]"
+            className="rounded-md p-1 text-[#475467] hover:bg-[#F7F8FC] hover:text-[#202939]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -78,7 +78,7 @@ export default function ConfirmDialog({
             className={`rounded-md px-3 py-1.5 text-xs font-medium text-white transition focus:outline-none focus:ring-2 focus:ring-offset-1 ${
               isDanger
                 ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500'
-                : 'bg-[#5B5AC7] hover:bg-[#4F4EC0] focus:ring-[#7776D8]'
+                : 'bg-[#4F4EC0] hover:bg-[#4342AC] focus:ring-[#4F4EC0]'
             }`}
           >
             {confirmLabel}

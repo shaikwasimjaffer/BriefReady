@@ -1,29 +1,5 @@
-import { useLayoutEffect, useRef } from 'react';
 import { AlertTriangle, FileEdit, RefreshCw } from 'lucide-react';
-
-function AutoResizeTextarea({ id, value, onChange, className, minRows = 2 }) {
-  const ref = useRef(null);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    if (el.scrollHeight > 0) {
-      el.style.height = `${el.scrollHeight}px`;
-    }
-  }, [value]);
-
-  return (
-    <textarea
-      ref={ref}
-      id={id}
-      rows={minRows}
-      value={value}
-      onChange={onChange}
-      className={`${className} resize-none overflow-hidden`}
-    />
-  );
-}
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange }) {
   const textValue = (items || []).join('\n');
@@ -36,29 +12,29 @@ function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange 
   return (
     <div className="space-y-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-[11px] font-semibold uppercase tracking-wide text-[#667085]">
+        <label htmlFor={id} className="block text-xs font-semibold uppercase tracking-wide text-[#475467]">
           {label}
         </label>
         <div className="flex items-center gap-1.5">
           {stale && (
             <>
-              <span className="rounded border border-amber-200 bg-[#FFF2D6] px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+              <span className="rounded border border-amber-200 bg-[#FFF2D6] px-2 py-0.5 text-xs font-medium text-amber-900">
                 Outdated
               </span>
               {onRefresh && (
                 <button
                   type="button"
                   onClick={onRefresh}
-                  className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:bg-amber-50"
+                  className="inline-flex items-center gap-1 rounded border border-amber-300 bg-white px-2 py-0.5 text-xs font-medium text-amber-900 hover:bg-amber-50"
                 >
-                  <RefreshCw className="h-2.5 w-2.5" aria-hidden="true" />
+                  <RefreshCw className="h-3 w-3" aria-hidden="true" />
                   Refresh
                 </button>
               )}
             </>
           )}
           {edited && (
-            <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
+            <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467]">
               Edited
             </span>
           )}
@@ -69,11 +45,11 @@ function ListFieldEditor({ id, label, items, edited, stale, onRefresh, onChange 
         minRows={Math.max(2, (items || []).length)}
         value={textValue}
         onChange={handleChange}
-        className={`w-full rounded-md border px-3 py-2 text-xs leading-relaxed text-[#202939] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 ${
+        className={`w-full rounded-md border px-3 py-2 text-sm leading-relaxed text-[#202939] focus:border-[#4F4EC0] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/20 ${
           stale ? 'border-amber-300 bg-[#FFF2D6]/30' : 'border-[#E5E7EB] bg-[#F7F8FC]/50'
         }`}
       />
-      <p className="text-[10px] text-[#98A2B3]">One entry per line. Unresolved entries remain &ldquo;To be confirmed.&rdquo;</p>
+      <p className="text-xs text-[#596579]">One entry per line. Unresolved entries remain &ldquo;To be confirmed.&rdquo;</p>
     </div>
   );
 }
@@ -82,11 +58,11 @@ function TextFieldEditor({ id, label, value, edited, onChange, rows = 2 }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label htmlFor={id} className="block text-[11px] font-semibold uppercase tracking-wide text-[#667085]">
+        <label htmlFor={id} className="block text-xs font-semibold uppercase tracking-wide text-[#475467]">
           {label}
         </label>
         {edited && (
-          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
+          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467]">
             Edited
           </span>
         )}
@@ -96,7 +72,7 @@ function TextFieldEditor({ id, label, value, edited, onChange, rows = 2 }) {
         minRows={rows}
         value={value || ''}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/50 px-3 py-2 text-xs leading-relaxed text-[#202939] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
+        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/50 px-3 py-2 text-sm leading-relaxed text-[#202939] focus:border-[#4F4EC0] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/20"
       />
     </div>
   );
@@ -121,22 +97,22 @@ export default function EditableBriefSection({
     <section
       id="brief-section"
       aria-labelledby="brief-heading"
-      className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
+      className="scroll-mt-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
     >
       <div className="flex flex-col gap-2 border-b border-[#E5E7EB] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex items-center gap-2">
-          <FileEdit className="h-4 w-4 text-[#7776D8]" aria-hidden="true" />
+          <FileEdit className="h-4 w-4 text-[#4F4EC0]" aria-hidden="true" />
           <div>
-            <h3 id="brief-heading" className="text-sm font-semibold text-[#202939]">
+            <h2 id="brief-heading" className="text-base font-semibold text-[#202939]">
               Editable Project Brief
-            </h3>
-            <p className="text-xs text-[#667085]">
+            </h2>
+            <p className="text-xs text-[#475467]">
               Structured 15-section working document synchronised with requirements, questions, and deliverables.
             </p>
           </div>
         </div>
         {resolvedProjectType && (
-          <span className="self-start rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#667085] sm:self-center">
+          <span className="self-start rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467] sm:self-center">
             {resolvedProjectType}
           </span>
         )}
@@ -169,7 +145,7 @@ export default function EditableBriefSection({
 
       <div className="divide-y divide-[#E5E7EB]">
         <div className="space-y-4 p-4 sm:p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
             Section Group A &bull; Context &amp; Target Users
           </p>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -201,7 +177,7 @@ export default function EditableBriefSection({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
             Section Group B &bull; Requirements &amp; Information Gaps
           </p>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -249,7 +225,7 @@ export default function EditableBriefSection({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
             Section Group C &bull; Architecture, Constraints &amp; Deliverables
           </p>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -289,7 +265,7 @@ export default function EditableBriefSection({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
             Section Group D &bull; Questions, Acceptance &amp; Timeline
           </p>
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

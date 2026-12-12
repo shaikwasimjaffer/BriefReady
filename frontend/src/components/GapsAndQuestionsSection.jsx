@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
+  CheckCircle2,
   Copy,
   HelpCircle,
   MessageSquareQuote,
@@ -10,11 +12,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { copyTextToClipboard } from '../utils/clipboard';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 const PRIORITY_STYLES = {
   HIGH: 'border-rose-200 bg-rose-50 text-rose-800',
   MEDIUM: 'border-amber-200 bg-[#FFF2D6] text-amber-900',
-  LOW: 'border-[#E5E7EB] bg-[#F7F8FC] text-[#667085]',
+  LOW: 'border-[#E5E7EB] bg-[#F7F8FC] text-[#475467]',
 };
 
 const DECISION_CATEGORY_LABELS = {
@@ -24,9 +27,9 @@ const DECISION_CATEGORY_LABELS = {
 };
 
 const DECISION_CATEGORY_STYLES = {
-  IMPORTANT_IMPLEMENTATION_DECISION: 'border-[#7776D8]/30 bg-[#F0F0FF] text-[#4F4EC0]',
+  IMPORTANT_IMPLEMENTATION_DECISION: 'border-[#4F4EC0]/30 bg-[#F0F0FF] text-[#4F4EC0]',
   CONDITIONAL_DECISION: 'border-amber-200 bg-[#FFF2D6] text-amber-900',
-  OPTIONAL_SCOPE_DECISION: 'border-[#E5E7EB] bg-[#F7F8FC] text-[#667085]',
+  OPTIONAL_SCOPE_DECISION: 'border-[#E5E7EB] bg-[#F7F8FC] text-[#475467]',
 };
 
 const DIMENSION_LABELS = {
@@ -96,149 +99,178 @@ export default function GapsAndQuestionsSection({
     }
   };
 
+  const hasVagueExpressions = vagueExpressions.length > 0;
+
+  const missingSectionNode = (extraClassName = '') => (
+    <section
+      id="missing-section"
+      aria-labelledby="missing-checklist-heading"
+      className={`scroll-mt-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs ${extraClassName}`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
+        <div className="flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 text-[#4F4EC0]" aria-hidden="true" />
+          <h2 id="missing-checklist-heading" className="text-base font-semibold text-[#202939]">
+            Missing Information Checklist
+          </h2>
+        </div>
+        <span className="rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467]">
+          {missingChecklist.length} project-type checks
+        </span>
+      </div>
+
+      {missingChecklist.length === 0 ? (
+        <p className="p-4 text-sm text-[#475467] sm:p-5">No additional missing project decisions detected.</p>
+      ) : (
+        <div className="divide-y divide-[#E5E7EB]">
+          {groupedMissing.map((group) => (
+            <div key={group.groupName}>
+              <div className="bg-[#F7F8FC]/85 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-[#475467] sm:px-5">
+                {group.groupName}
+              </div>
+              <div className="divide-y divide-[#E5E7EB]">
+                {group.items.map((item) => {
+                  const categoryKey = item.decisionCategory || 'CONDITIONAL_DECISION';
+                  return (
+                    <div key={item.id} className="px-4 py-3 sm:px-5">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#202939]">{item.topic}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded border px-2 py-0.5 text-xs font-medium ${
+                              DECISION_CATEGORY_STYLES[categoryKey] || DECISION_CATEGORY_STYLES.CONDITIONAL_DECISION
+                            }`}
+                          >
+                            {DECISION_CATEGORY_LABELS[categoryKey] || categoryKey}
+                          </span>
+                          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467]">
+                            {item.status || 'To be confirmed.'}
+                          </span>
+                        </div>
+                      </div>
+                      {item.explanation && (
+                        <p className="mt-1 text-xs leading-relaxed text-[#475467]">{item.explanation}</p>
+                      )}
+                      {item.whyItMatters && (
+                        <p className="mt-1 text-xs text-[#475467]">
+                          <span className="font-medium text-[#202939]">Impact:</span> {item.whyItMatters}
+                        </p>
+                      )}
+                      {item.relevantDimensions && item.relevantDimensions.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                          {item.relevantDimensions.map((dim) => (
+                            <span
+                              key={dim}
+                              className="rounded bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467] ring-1 ring-[#E5E7EB]"
+                            >
+                              {DIMENSION_LABELS[dim] || dim}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+
   return (
     <div className="space-y-5">
-      <section
-        id="vague-expressions-section"
-        aria-labelledby="vague-expressions-heading"
-        className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
-            <MessageSquareQuote className="h-4 w-4 text-amber-600" aria-hidden="true" />
-            <h3 id="vague-expressions-heading" className="text-sm font-semibold text-[#202939]">
-              Vague &amp; Ambiguous Expressions
-            </h3>
+      {!hasVagueExpressions ? (
+        <>
+          <div
+            id="vague-expressions-section"
+            role="status"
+            aria-labelledby="vague-expressions-heading"
+            className="scroll-mt-20 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E5E7EB] bg-white px-4 py-2.5 shadow-2xs sm:px-5"
+          >
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+              <h2 id="vague-expressions-heading" className="text-xs font-medium text-[#475467]">
+                No unclear expressions detected in this request.
+              </h2>
+            </div>
+            <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#596579]">
+              0 flagged
+            </span>
           </div>
-          <span className="rounded bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#667085]">
-            {vagueExpressions.length} flagged
-          </span>
-        </div>
 
-        {vagueExpressions.length === 0 ? (
-          <p className="p-4 text-xs text-[#667085] sm:p-5">No ambiguous expressions were flagged.</p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 p-4 md:grid-cols-2 sm:p-5">
-            {vagueExpressions.map((item, idx) => (
-              <div
-                key={`${item.phrase}-${idx}`}
-                className="rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/60 p-3"
-              >
-                <span className="inline-block rounded border border-amber-200 bg-[#FFF2D6] px-2 py-0.5 font-mono text-xs font-semibold text-amber-950">
-                  &ldquo;{item.phrase}&rdquo;
-                </span>
-                <p className="mt-2 text-xs leading-relaxed text-[#202939]">{item.whyUnclear}</p>
-                {item.clarificationDirection && (
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-[#667085]">
-                    <span className="font-semibold text-[#202939]">Suggested clarification:</span>{' '}
-                    {item.clarificationDirection}
-                  </p>
-                )}
+          {missingSectionNode()}
+        </>
+      ) : (
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+          <section
+            id="vague-expressions-section"
+            aria-labelledby="vague-expressions-heading"
+            className="scroll-mt-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs xl:col-span-5"
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
+              <div className="flex items-center gap-2">
+                <MessageSquareQuote className="h-4 w-4 text-amber-700" aria-hidden="true" />
+                <h2 id="vague-expressions-heading" className="text-base font-semibold text-[#202939]">
+                  Vague &amp; Ambiguous Expressions
+                </h2>
               </div>
-            ))}
-          </div>
-        )}
-      </section>
+              <span className="rounded bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467]">
+                {vagueExpressions.length} flagged
+              </span>
+            </div>
 
-      <section
-        id="missing-section"
-        aria-labelledby="missing-checklist-heading"
-        className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5E7EB] px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-[#7776D8]" aria-hidden="true" />
-            <h3 id="missing-checklist-heading" className="text-sm font-semibold text-[#202939]">
-              Missing Information Checklist
-            </h3>
-          </div>
-          <span className="rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#667085]">
-            {missingChecklist.length} project-type checks
-          </span>
+            <div className="grid grid-cols-1 gap-3 p-4 sm:p-5">
+              {vagueExpressions.map((item, idx) => (
+                <div
+                  key={`${item.phrase}-${idx}`}
+                  className="rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/60 p-3"
+                >
+                  <span className="inline-block rounded border border-amber-200 bg-[#FFF2D6] px-2 py-0.5 font-mono text-xs font-semibold text-amber-950">
+                    &ldquo;{item.phrase}&rdquo;
+                  </span>
+                  <p className="mt-2 text-xs leading-relaxed text-[#202939]">{item.whyUnclear}</p>
+                  {item.clarificationDirection && (
+                    <p className="mt-1.5 text-xs leading-relaxed text-[#475467]">
+                      <span className="font-semibold text-[#202939]">Suggested clarification:</span>{' '}
+                      {item.clarificationDirection}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+
+          {missingSectionNode('xl:col-span-7')}
         </div>
-
-        {missingChecklist.length === 0 ? (
-          <p className="p-4 text-xs text-[#667085] sm:p-5">No additional missing project decisions detected.</p>
-        ) : (
-          <div className="divide-y divide-[#E5E7EB]">
-            {groupedMissing.map((group) => (
-              <div key={group.groupName}>
-                <div className="bg-[#F7F8FC]/85 px-4 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#667085] sm:px-5">
-                  {group.groupName}
-                </div>
-                <div className="divide-y divide-[#E5E7EB]">
-                  {group.items.map((item) => {
-                    const categoryKey = item.decisionCategory || 'CONDITIONAL_DECISION';
-                    return (
-                      <div key={item.id} className="px-4 py-3 sm:px-5">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <p className="text-xs font-semibold text-[#202939]">{item.topic}</p>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-                                DECISION_CATEGORY_STYLES[categoryKey] || DECISION_CATEGORY_STYLES.CONDITIONAL_DECISION
-                              }`}
-                            >
-                              {DECISION_CATEGORY_LABELS[categoryKey] || categoryKey}
-                            </span>
-                            <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
-                              {item.status || 'To be confirmed.'}
-                            </span>
-                          </div>
-                        </div>
-                        {item.explanation && <p className="mt-1 text-xs leading-relaxed text-[#667085]">{item.explanation}</p>}
-                        {item.whyItMatters && (
-                          <p className="mt-1 text-[11px] text-[#667085]">
-                            <span className="font-medium text-[#202939]">Impact:</span> {item.whyItMatters}
-                          </p>
-                        )}
-                        {item.relevantDimensions && item.relevantDimensions.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {item.relevantDimensions.map((dim) => (
-                              <span
-                                key={dim}
-                                className="rounded bg-[#F7F8FC] px-1.5 py-0.5 text-[10px] font-medium text-[#667085] ring-1 ring-[#E5E7EB]"
-                              >
-                                {DIMENSION_LABELS[dim] || dim}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      )}
 
       <section
         id="questions-section"
         aria-labelledby="questions-heading"
-        className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
+        className="scroll-mt-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
       >
         <div className="flex flex-col gap-1 border-b border-[#E5E7EB] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div className="flex items-center gap-2">
-            <HelpCircle className="h-4 w-4 text-[#7776D8]" aria-hidden="true" />
+            <HelpCircle className="h-4 w-4 text-[#4F4EC0]" aria-hidden="true" />
             <div>
-              <h3 id="questions-heading" className="text-sm font-semibold text-[#202939]">
+              <h2 id="questions-heading" className="text-base font-semibold text-[#202939]">
                 Prioritised Clarification Questions
-              </h3>
-              <p className="text-xs text-[#667085]">
+              </h2>
+              <p className="text-xs text-[#475467]">
                 Ranked by impact on scope, architecture, effort, timeline, and acceptance. Edit directly or select to
                 inspect details.
               </p>
             </div>
           </div>
-          <span className="self-start rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#667085] sm:self-center">
+          <span className="self-start rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467] sm:self-center">
             {clarificationQuestions.length} questions
           </span>
         </div>
 
         {clarificationQuestions.length === 0 ? (
-          <p className="p-4 text-xs text-[#667085] sm:p-5">No clarification questions remain.</p>
+          <p className="p-4 text-sm text-[#475467] sm:p-5">No clarification questions remain.</p>
         ) : (
           <div className="divide-y divide-[#E5E7EB]">
             {clarificationQuestions.map((q, idx) => {
@@ -252,26 +284,31 @@ export default function GapsAndQuestionsSection({
                   key={qKey}
                   onClick={() => onSelectQuestion?.(idx)}
                   className={`cursor-pointer px-4 py-3.5 transition sm:px-5 ${
-                    isSelected ? 'border-l-2 border-l-[#7776D8] bg-[#F0F0FF]/55' : 'hover:bg-[#F7F8FC]/80'
+                    isSelected ? 'border-l-2 border-l-[#4F4EC0] bg-[#F0F0FF]/55' : 'hover:bg-[#F7F8FC]/80'
                   }`}
                 >
                   <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`rounded border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                          className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${
                             PRIORITY_STYLES[q.priority] || PRIORITY_STYLES.LOW
                           }`}
                         >
+                          {q.priority === 'HIGH' && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
+                          {q.priority === 'MEDIUM' && <AlertCircle className="h-3 w-3" aria-hidden="true" />}
+                          {q.priority !== 'HIGH' && q.priority !== 'MEDIUM' && (
+                            <HelpCircle className="h-3 w-3" aria-hidden="true" />
+                          )}
                           {q.priority}
                         </span>
                         {q.relatedRequirement && (
-                          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-[11px] font-medium text-[#202939]">
+                          <span className="rounded border border-[#E5E7EB] bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#202939]">
                             {q.relatedRequirement}
                           </span>
                         )}
                         {q.userEdited && (
-                          <span className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
+                          <span className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-xs font-medium text-[#475467]">
                             Edited
                           </span>
                         )}
@@ -279,8 +316,9 @@ export default function GapsAndQuestionsSection({
 
                       {isEditing ? (
                         <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
-                          <textarea
-                            rows={3}
+                          <AutoResizeTextarea
+                            minRows={2}
+                            resizeVertical
                             aria-label={`Clarification question ${idx + 1}`}
                             value={q.question}
                             onChange={(e) => onUpdateQuestion(idx, e.target.value)}
@@ -290,15 +328,15 @@ export default function GapsAndQuestionsSection({
                               }
                             }}
                             autoFocus
-                            className="w-full rounded-md border border-[#7776D8] bg-white px-3 py-2 text-sm leading-relaxed text-[#202939] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/25"
+                            className="w-full rounded-md border border-[#4F4EC0] bg-white px-3 py-2 text-sm leading-relaxed text-[#202939] focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/25"
                           />
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
                               onClick={() => setEditingQuestionKey(null)}
-                              className="inline-flex items-center gap-1 rounded-md bg-[#5B5AC7] px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-[#4F4EC0]"
+                              className="inline-flex items-center gap-1 rounded-md bg-[#4F4EC0] px-2.5 py-1 text-xs font-medium text-white transition hover:bg-[#4342AC]"
                             >
-                              <Check className="h-3 w-3" aria-hidden="true" />
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
                               Done editing
                             </button>
                           </div>
@@ -306,14 +344,14 @@ export default function GapsAndQuestionsSection({
                       ) : (
                         <p
                           aria-label={`Clarification question ${idx + 1}`}
-                          className="whitespace-normal break-words text-sm font-medium leading-relaxed text-[#202939]"
+                          className="w-full min-w-0 whitespace-normal [overflow-wrap:anywhere] text-sm font-medium leading-relaxed text-[#202939]"
                         >
                           {q.question}
                         </p>
                       )}
 
                       {q.whyItMatters && (
-                        <p className="text-xs leading-relaxed text-[#667085]">{q.whyItMatters}</p>
+                        <p className="text-xs leading-relaxed text-[#475467]">{q.whyItMatters}</p>
                       )}
 
                       {q.impactDimensions && q.impactDimensions.length > 0 && (
@@ -321,7 +359,7 @@ export default function GapsAndQuestionsSection({
                           {q.impactDimensions.map((dim) => (
                             <span
                               key={dim}
-                              className="rounded bg-[#F7F8FC] px-2 py-0.5 text-[10px] font-medium text-[#667085] ring-1 ring-[#E5E7EB]"
+                              className="rounded bg-[#F7F8FC] px-2 py-0.5 text-xs font-medium text-[#475467] ring-1 ring-[#E5E7EB]"
                             >
                               {DIMENSION_LABELS[dim] || dim}
                             </span>
@@ -338,9 +376,9 @@ export default function GapsAndQuestionsSection({
                           setEditingQuestionKey(isEditing ? null : qKey);
                         }}
                         aria-label={`Edit question ${idx + 1}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#202939] transition hover:bg-[#F7F8FC]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC]"
                       >
-                        <Pencil className="h-3 w-3 text-[#667085]" aria-hidden="true" />
+                        <Pencil className="h-3.5 w-3.5 text-[#475467]" aria-hidden="true" />
                         <span>{isEditing ? 'Close' : 'Edit'}</span>
                       </button>
                       <button
@@ -350,12 +388,12 @@ export default function GapsAndQuestionsSection({
                           handleCopySingleQuestion(qKey, q.question);
                         }}
                         aria-label={`Copy question ${idx + 1}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:bg-[#F7F8FC] hover:text-[#202939]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#475467] transition hover:bg-[#F7F8FC] hover:text-[#202939]"
                       >
                         {isCopied ? (
-                          <Check className="h-3 w-3 text-emerald-600" aria-hidden="true" />
+                          <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
                         ) : (
-                          <Copy className="h-3 w-3" aria-hidden="true" />
+                          <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                         )}
                         <span>{isCopied ? 'Copied' : 'Copy'}</span>
                       </button>
@@ -366,9 +404,9 @@ export default function GapsAndQuestionsSection({
                           (onInspectQuestion || onSelectQuestion)?.(idx);
                         }}
                         aria-label={`Inspect question ${idx + 1}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0]"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#475467] transition hover:border-[#4F4EC0]/40 hover:text-[#4F4EC0]"
                       >
-                        <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+                        <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Inspect</span>
                       </button>
                       <button
@@ -378,9 +416,9 @@ export default function GapsAndQuestionsSection({
                           onRemoveQuestion(idx);
                         }}
                         aria-label={`Remove question ${idx + 1}`}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                        className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#475467] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                       >
-                        <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                         <span>Remove</span>
                       </button>
                     </div>

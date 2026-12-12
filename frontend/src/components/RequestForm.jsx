@@ -26,12 +26,12 @@ export default function RequestForm({
       aria-labelledby="request-form-heading"
       className="rounded-xl border border-[#E5E7EB] bg-white p-4 shadow-2xs sm:p-5"
     >
-      <div className="flex flex-col gap-2.5 border-b border-[#E5E7EB] pb-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-2.5 border-b border-[#E5E7EB] pb-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 id="request-form-heading" className="text-sm font-semibold text-[#202939]">
+          <h2 id="request-form-heading" className="text-base font-semibold text-[#202939]">
             Client Request Workbench
           </h2>
-          <p className="mt-0.5 text-xs text-[#667085]">
+          <p className="mt-0.5 text-xs text-[#475467]">
             Paste the client&apos;s raw message verbatim. BriefReady preserves every character for evidence verification.
           </p>
         </div>
@@ -40,16 +40,16 @@ export default function RequestForm({
             type="button"
             onClick={onLoadSample}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] disabled:opacity-50"
           >
-            <FileText className="h-3.5 w-3.5 text-[#667085]" aria-hidden="true" />
+            <FileText className="h-3.5 w-3.5 text-[#596579]" aria-hidden="true" />
             Load sample request
           </button>
           <button
             type="button"
             onClick={onClear}
             disabled={isLoading || (!rawText && projectType === 'AUTO_DETECT')}
-            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#667085] transition hover:bg-[#F7F8FC] hover:text-[#202939] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#475467] transition hover:bg-[#F7F8FC] hover:text-[#202939] disabled:opacity-50"
           >
             <Eraser className="h-3.5 w-3.5" aria-hidden="true" />
             Clear request
@@ -57,15 +57,15 @@ export default function RequestForm({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="mt-3.5 space-y-3" noValidate>
+      <form onSubmit={handleSubmit} className="mt-4 space-y-3.5" noValidate>
         <div>
           <div className="mb-1.5 flex items-center justify-between">
-            <label htmlFor="client-request-textarea" className="text-xs font-medium text-[#202939]">
+            <label htmlFor="client-request-textarea" className="text-xs font-semibold text-[#202939]">
               Original Client Message
             </label>
             <span
-              className={`font-mono text-[11px] tabular-nums ${
-                isOverLimit ? 'font-semibold text-rose-600' : 'text-[#98A2B3]'
+              className={`font-mono text-xs tabular-nums ${
+                isOverLimit ? 'font-semibold text-rose-700' : 'text-[#596579]'
               }`}
               aria-live="polite"
             >
@@ -79,10 +79,10 @@ export default function RequestForm({
             onChange={(e) => onRawTextChange(e.target.value)}
             disabled={isLoading}
             placeholder="Describe the client's project request here. Include any requirements, expectations or details they have shared."
-            className="w-full rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/60 px-3 py-2.5 text-sm leading-relaxed text-[#202939] placeholder:text-[#98A2B3] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-lg border border-[#E5E7EB] bg-[#F7F8FC]/60 px-3 py-2.5 text-sm leading-relaxed text-[#202939] placeholder:text-[#596579] focus:border-[#4F4EC0] focus:bg-white disabled:cursor-not-allowed disabled:opacity-60"
           />
           {validationError && (
-            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-600">
+            <p role="alert" className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-rose-700">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               {validationError}
             </p>
@@ -91,8 +91,8 @@ export default function RequestForm({
 
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="flex flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="w-full sm:w-56">
-              <label htmlFor="project-type-select" className="mb-1 block text-[11px] font-medium text-[#667085]">
+            <div className="w-full sm:w-60">
+              <label htmlFor="project-type-select" className="mb-1 block text-xs font-medium text-[#475467]">
                 Project Category
               </label>
               <select
@@ -100,7 +100,7 @@ export default function RequestForm({
                 value={projectType}
                 onChange={(e) => onProjectTypeChange(e.target.value)}
                 disabled={isLoading}
-                className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-medium text-[#202939] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 disabled:opacity-60"
+                className="w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-2 text-xs font-medium text-[#202939] focus:border-[#4F4EC0] disabled:opacity-60"
               >
                 {PROJECT_TYPE_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
@@ -110,8 +110,8 @@ export default function RequestForm({
               </select>
             </div>
 
-            <div className="flex items-center gap-1.5 pt-1 text-[11px] text-[#667085] sm:pt-4">
-              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-[#98A2B3]" aria-hidden="true" />
+            <div className="flex items-center gap-1.5 pt-1 text-xs text-[#475467] sm:pt-5">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-[#596579]" aria-hidden="true" />
               <span>Processed via Gemini API; stateless, no database persistence.</span>
             </div>
           </div>
@@ -119,7 +119,7 @@ export default function RequestForm({
           <button
             type="submit"
             disabled={isLoading}
-            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5B5AC7] px-4 py-2 text-xs font-medium text-white shadow-2xs transition hover:bg-[#4F4EC0] focus:outline-none focus:ring-2 focus:ring-[#7776D8] focus:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-[#5B5AC7] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition hover:bg-[#4F4EC0] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
           >
             {isLoading ? (
               <>

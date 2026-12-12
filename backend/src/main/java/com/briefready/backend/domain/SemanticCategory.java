@@ -8,6 +8,7 @@ package com.briefready.backend.domain;
 public enum SemanticCategory {
     PRIMARY_PROJECT_DELIVERABLE("Primary Project Deliverable"),
     FUNCTIONAL_REQUIREMENT("Functional Requirement"),
+    BUSINESS_CONTEXT("Business Context"),
     TARGET_AUDIENCE("Target Audience"),
     DESIGN_REQUIREMENT("Design Requirement"),
     TECHNICAL_CONSTRAINT("Technical Constraint"),

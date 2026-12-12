@@ -49,7 +49,7 @@ public class BriefAssemblyService {
     );
 
     private static final Pattern PRODUCT_DELIVERABLE_NOUN_PATTERN = Pattern.compile(
-        "\\b(?:website|web\\s*app(?:lication)?|e-commerce\\s+website|ecommerce\\s+website|web\\s+platform|mobile\\s+app(?:lication)?|mobile\\s+platform|cross-platform\\s+app|rest\\s+api|graphql\\s+api|backend\\s+(?:service|api)|api\\s+service|application|platform)\\b",
+        "\\b(?:websites?|web\\s*sites?|web\\s*app(?:lication)?s?|mobile\\s+websites?|mobile\\s+web\\s*sites?|mobile\\s+sites?|e-commerce\\s+(?:web)?sites?|ecommerce\\s+(?:web)?sites?|web\\s+platform|mobile\\s+app(?:lication)?s?|mobile\\s+platform|cross-platform\\s+apps?|rest\\s+apis?|graphql\\s+apis?|backend\\s+(?:service|api)|api\\s+service|landing\\s+pages?|applications?|platforms?)\\b",
         Pattern.CASE_INSENSITIVE
     );
 
@@ -75,18 +75,33 @@ public class BriefAssemblyService {
 
     private static final Set<String> FUNCTIONAL_ACTION_TERMS = Set.of(
         "track", "monitor", "record", "log ", "view", "browse", "search", "filter",
-        "purchase", "buy", "checkout", "pay", "cart", "order", "manage", "edit",
+        "purchase", "buy", "checkout", "pay", "payment", "cart", "order", "ordering", "manage", "edit",
         "delete", "update", "upload", "download", "send", "receive", "notify",
         "notification", "reminder", "alert", "report", "sync", "authenticate",
-        "login", "register", "registration", "borrow", "return", "book", "schedule",
-        "dashboard", "email", "export", "users can", "users should", "customers can",
-        "customers should", "administrators should", "allow users", "allow customers"
+        "login", "register", "registration", "borrow", "return", "book", "booking", "schedule",
+        "reservation", "reservations", "reserve", "menu", "dashboard", "email", "export",
+        "users can", "users should", "customers can", "customers should", "administrators should",
+        "allow users", "allow customers"
     );
 
     private static final Set<String> VAGUE_DESIGN_AND_UX_TERMS = Set.of(
         "clean and simple", "clean", "simple", "modern", "user-friendly", "user friendly",
-        "smoothly", "responsive", "mobile-friendly", "powerful",
-        "attractive", "easy to use", "simultaneously", "aesthetic", "visual", "branding"
+        "smoothly", "responsive", "responsiveness", "mobile-first", "mobile first", "mobile-friendly",
+        "mobile friendly", "mobile optimization", "mobile optimisation",
+        "powerful", "attractive", "easy to use", "simultaneously", "aesthetic", "visual", "branding"
+    );
+
+    private static final Set<String> BUSINESS_DOMAIN_NOUNS = Set.of(
+        "cafe", "cafes", "coffee shop", "coffee house", "bakery", "bakeries",
+        "restaurant", "restaurants", "bistro", "diner", "pizzeria", "salon", "spa",
+        "gym", "fitness studio", "dental clinic", "clinic", "clinics",
+        "photography business", "boutique", "bookstore", "hotel", "pharmacy",
+        "agency", "real estate", "business", "company", "brand", "shop", "store"
+    );
+
+    private static final Pattern BUSINESS_CONTEXT_PREFIX_PATTERN = Pattern.compile(
+        "^(?:business\\s*(?:context|domain|type|industry)?|industry|domain|company|venue|for(?:\\s+a|\\s+the)?)\\s*[:\\-\\s]+(.+)$",
+        Pattern.CASE_INSENSITIVE
     );
 
     private static final Set<String> SPECIFIC_TECH_VENDORS = Set.of(
@@ -237,6 +252,9 @@ public class BriefAssemblyService {
         if (isAudienceOnlyRequirement(text)) {
             return SemanticCategory.TARGET_AUDIENCE;
         }
+        if (isBusinessContextRequirement(text, req.semanticCategory())) {
+            return SemanticCategory.BUSINESS_CONTEXT;
+        }
         if (TIMELINE_MODIFIER_PATTERN.matcher(lower).find() && !hasFunctionalAction(lower)) {
             return SemanticCategory.TIMELINE_REQUIREMENT;
         }
@@ -280,6 +298,7 @@ public class BriefAssemblyService {
         for (VerifiedRequirement req : trustedConfirmed) {
             SemanticCategory category = classifySemanticCategory(req);
             if (category == SemanticCategory.TARGET_AUDIENCE
+                || category == SemanticCategory.BUSINESS_CONTEXT
                 || category == SemanticCategory.TIMELINE_REQUIREMENT
                 || category == SemanticCategory.DESIGN_REQUIREMENT
                 || category == SemanticCategory.RESPONSIBILITY_DEPENDENCY
@@ -337,7 +356,8 @@ public class BriefAssemblyService {
                 if (draft != null && !draft.isBlank() && !TO_BE_CONFIRMED.equalsIgnoreCase(draft.trim())
                     && !containsUngroundedVendor(draft, groundingText)
                     && !isNonDeliverableExpectationText(draft)
-                    && !isAudienceOnlyRequirement(draft)) {
+                    && !isAudienceOnlyRequirement(draft)
+                    && !isBusinessContextRequirement(draft, null)) {
                     items.add(new DeliverableItem(
                         "del-" + (idx++),
                         draft.trim() + " (Proposed — To be confirmed)",
@@ -440,13 +460,44 @@ public class BriefAssemblyService {
     private List<String> buildFunctionalRequirements(List<VerifiedRequirement> verifiedConfirmed) {
         Set<String> result = new LinkedHashSet<>();
         for (VerifiedRequirement req : verifiedConfirmed) {
-            if (!isPlatformConstraint(req)
+            SemanticCategory category = classifySemanticCategory(req);
+            if (category == SemanticCategory.FUNCTIONAL_REQUIREMENT
+                && !isPlatformConstraint(req)
                 && !isGenericObjectiveOrDeliverableOnly(req.requirement())
-                && !isAudienceOnlyRequirement(req.requirement())) {
+                && !isAudienceOnlyRequirement(req.requirement())
+                && !isBusinessContextRequirement(req.requirement(), req.semanticCategory())) {
                 result.add(req.requirement());
             }
         }
         return result.isEmpty() ? List.of(TO_BE_CONFIRMED) : new ArrayList<>(result);
+    }
+
+    private boolean isBusinessContextRequirement(String text, SemanticCategory explicitCategory) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
+        String trimmed = text.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT).replaceAll("\\.$", "").trim();
+        if (PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(lower).find()
+            || hasFunctionalAction(lower)
+            || EXPLICIT_OS_OR_STACK_PATTERN.matcher(lower).find()) {
+            return false;
+        }
+        if (explicitCategory == SemanticCategory.BUSINESS_CONTEXT) {
+            return true;
+        }
+        if (BUSINESS_DOMAIN_NOUNS.contains(lower)) {
+            return true;
+        }
+        var m = BUSINESS_CONTEXT_PREFIX_PATTERN.matcher(lower);
+        if (m.matches()) {
+            String remainder = m.group(1).trim();
+            if (BUSINESS_DOMAIN_NOUNS.contains(remainder)
+                || (!hasFunctionalAction(remainder) && !PRODUCT_DELIVERABLE_NOUN_PATTERN.matcher(remainder).find())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean isAudienceOnlyRequirement(String text) {
@@ -511,18 +562,23 @@ public class BriefAssemblyService {
             String trimmed = draftObjective.trim();
             String cleaned = trimmed.replaceAll("\\s+(?:modern|quickly|fast)\\.?$", ".").trim();
             if (!TIMELINE_MODIFIER_PATTERN.matcher(cleaned).find()
-                && !VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(cleaned.toLowerCase(Locale.ROOT)::contains)) {
+                && !VAGUE_DESIGN_AND_UX_TERMS.stream().anyMatch(cleaned.toLowerCase(Locale.ROOT)::contains)
+                && !isBusinessContextRequirement(cleaned, null)) {
                 return cleaned;
             }
         }
         for (VerifiedRequirement req : verifiedConfirmed) {
-            if (isGenericObjectiveOrDeliverableOnly(req.requirement()) || EXPLICIT_OS_OR_STACK_PATTERN.matcher(req.requirement()).find()) {
+            SemanticCategory cat = classifySemanticCategory(req);
+            if (cat == SemanticCategory.PRIMARY_PROJECT_DELIVERABLE
+                || isGenericObjectiveOrDeliverableOnly(req.requirement())
+                || EXPLICIT_OS_OR_STACK_PATTERN.matcher(req.requirement()).find()) {
                 return req.requirement().endsWith(".") ? req.requirement() : req.requirement() + ".";
             }
         }
-        if (!verifiedConfirmed.isEmpty()) {
-            String first = verifiedConfirmed.get(0).requirement();
-            return first.endsWith(".") ? first : first + ".";
+        for (VerifiedRequirement req : verifiedConfirmed) {
+            if (classifySemanticCategory(req) != SemanticCategory.BUSINESS_CONTEXT) {
+                return req.requirement().endsWith(".") ? req.requirement() : req.requirement() + ".";
+            }
         }
         return nonBlankOrDefault(draftObjective, nonBlankOrDefault(executiveSummary, TO_BE_CONFIRMED));
     }
@@ -634,7 +690,8 @@ public class BriefAssemblyService {
         String groundingText
     ) {
         for (VerifiedRequirement req : verifiedConfirmed) {
-            if (classifySemanticCategory(req) == SemanticCategory.TARGET_AUDIENCE) {
+            if (classifySemanticCategory(req) == SemanticCategory.TARGET_AUDIENCE
+                && !isBusinessContextRequirement(req.requirement(), null)) {
                 return req.requirement().trim();
             }
         }
@@ -643,6 +700,9 @@ public class BriefAssemblyService {
             return TO_BE_CONFIRMED;
         }
         String trimmed = rawTargetUsers.trim();
+        if (isBusinessContextRequirement(trimmed, null)) {
+            return TO_BE_CONFIRMED;
+        }
         String lower = trimmed.toLowerCase(Locale.ROOT);
         boolean explicitlyMentionedInSource = AUDIENCE_NOUNS.stream()
             .anyMatch(noun -> lower.contains(noun) && groundingText.contains(noun));

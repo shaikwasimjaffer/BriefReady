@@ -57,7 +57,7 @@ export default function CopyActionsBar({ analysis }) {
   return (
     <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 shadow-2xs">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#98A2B3]">
+        <span className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
           Export Markdown
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -69,7 +69,7 @@ export default function CopyActionsBar({ analysis }) {
                 key={action.key}
                 type="button"
                 onClick={() => handleCopy(action.key, action.getText())}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40 ${
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
                   isCopied
                     ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
                     : isPrimary

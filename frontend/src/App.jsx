@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Info } from 'lucide-react';
 import {
   analyzeRequest,
@@ -40,6 +40,7 @@ export default function App() {
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
+  const navLockUntilRef = useRef(0);
 
   useEffect(() => {
     if (!analysis || typeof window === 'undefined' || typeof document === 'undefined') {
@@ -56,7 +57,23 @@ export default function App() {
     ];
 
     const updateActiveFromScroll = () => {
-      const anchorOffset = Math.max(160, Math.round(window.innerHeight * 0.35));
+      if (Date.now() < navLockUntilRef.current) {
+        return;
+      }
+
+      const headerEl = document.querySelector('header');
+      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 56;
+      const anchorOffset = Math.max(headerHeight + 96, Math.round(window.innerHeight * 0.28));
+
+      const docEl = document.documentElement;
+      if (docEl && docEl.scrollHeight > window.innerHeight && window.innerHeight + window.scrollY >= docEl.scrollHeight - 24) {
+        const briefEl = document.getElementById('brief-section');
+        if (briefEl && briefEl.getBoundingClientRect().top < window.innerHeight * 0.85) {
+          setActiveSection('brief');
+          return;
+        }
+      }
+
       let current = 'overview';
       for (const [sectionId, elementId] of sectionPairs) {
         const el = document.getElementById(elementId);
@@ -69,27 +86,9 @@ export default function App() {
       setActiveSection(current);
     };
 
-    let observer = null;
-    if (typeof IntersectionObserver !== 'undefined') {
-      observer = new IntersectionObserver(
-        () => {
-          updateActiveFromScroll();
-        },
-        {
-          rootMargin: '-100px 0px -65% 0px',
-          threshold: [0, 0.1, 0.5],
-        }
-      );
-      for (const [, elementId] of sectionPairs) {
-        const el = document.getElementById(elementId);
-        if (el) observer.observe(el);
-      }
-    }
-
     window.addEventListener('scroll', updateActiveFromScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', updateActiveFromScroll);
-      observer?.disconnect();
     };
   }, [analysis]);
 
@@ -252,12 +251,23 @@ export default function App() {
   };
 
   const handleNavigateSection = (sectionId, elementId) => {
+    navLockUntilRef.current = Date.now() + 700;
     setActiveSection(sectionId);
     if (sectionId === 'overview') {
       setSelectedItem(null);
     }
     if (typeof document !== 'undefined') {
-      document.getElementById(elementId)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      const el = document.getElementById(elementId);
+      if (el) {
+        const headerEl = document.querySelector('header');
+        const offset = (headerEl ? headerEl.getBoundingClientRect().height : 56) + 20;
+        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+          const targetTop = el.getBoundingClientRect().top + window.scrollY - offset;
+          window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
+        } else {
+          el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }
+      }
     }
   };
 
@@ -510,25 +520,25 @@ export default function App() {
                 className="grid grid-cols-1 divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white shadow-2xs md:grid-cols-3 md:divide-x md:divide-y-0"
               >
                 <div className="p-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">1. Capture Input</p>
-                  <p className="mt-1 text-xs font-semibold text-[#202939]">Preserve verbatim client text</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">1. Capture Input</p>
+                  <p className="mt-1 text-sm font-semibold text-[#202939]">Preserve verbatim client text</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
                     Keep the client&apos;s exact wording untouched so every confirmed or unclear finding maps back to real
                     source positions.
                   </p>
                 </div>
                 <div className="p-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">2. Verify Evidence</p>
-                  <p className="mt-1 text-xs font-semibold text-[#202939]">Deterministic Source Integrity Gate</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">2. Verify Evidence</p>
+                  <p className="mt-1 text-sm font-semibold text-[#202939]">Deterministic Source Integrity Gate</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
                     Separates Confirmed, Unclear, and Missing requirements, checks exact quotations, and flags context
                     gaps.
                   </p>
                 </div>
                 <div className="p-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-[#7776D8]">3. Review &amp; Export</p>
-                  <p className="mt-1 text-xs font-semibold text-[#202939]">Inspect properties, brief &amp; deliverables</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#667085]">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">3. Review &amp; Export</p>
+                  <p className="mt-1 text-sm font-semibold text-[#202939]">Inspect properties, brief &amp; deliverables</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
                     Refine prioritised questions, edit the 15-section brief, manage deliverables, and copy outputs cleanly.
                   </p>
                 </div>

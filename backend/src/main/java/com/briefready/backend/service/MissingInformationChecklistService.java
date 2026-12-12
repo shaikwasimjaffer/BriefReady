@@ -44,6 +44,12 @@ public class MissingInformationChecklistService {
     private static final Pattern NOTIFICATION_SIGNAL_PATTERN = Pattern.compile(
         "\\b(?:notification|notifications|reminder|reminders|alert|alerts|push|email|emails|confirmation|confirmations)\\b"
     );
+    private static final Pattern HOSPITALITY_CONTEXT_PATTERN = Pattern.compile(
+        "\\b(?:cafe|cafes|coffee\\s+shop|coffee\\s+house|bakery|restaurant|restaurants|bistro|diner|pizzeria)\\b"
+    );
+    private static final Pattern HOSPITALITY_FEATURE_PATTERN = Pattern.compile(
+        "\\b(?:menu|hours|opening\\s+hours|location|address|contact|order|ordering|reservation|reservations|booking|book\\s+a\\s+table)\\b"
+    );
     private static final Pattern AUDIENCE_PATTERN = Pattern.compile(
         "\\b(?:customers?|patients?|students?|teachers?|employees?|members?|subscribers?|shoppers?|buyers?|sellers?|visitors?|clients?|admins?|administrators?|photographers?|doctors?|developers?|clinics?)\\b"
     );
@@ -134,13 +140,23 @@ public class MissingInformationChecklistService {
         boolean notificationsMentioned = NOTIFICATION_SIGNAL_PATTERN.matcher(signalCorpus).find();
         boolean accountContextMentioned = ACCOUNT_CONTEXT_PATTERN.matcher(signalCorpus).find();
         boolean dynamicContentMentioned = commerceMentioned || accountContextMentioned || DYNAMIC_CONTENT_PATTERN.matcher(signalCorpus).find();
+        boolean hospitalityContextMentioned = HOSPITALITY_CONTEXT_PATTERN.matcher(normalizedRaw).find()
+            && !HOSPITALITY_FEATURE_PATTERN.matcher(confirmedText).find();
 
         List<MissingChecklistItem> items = new ArrayList<>();
         if (resolvedTypeOrNull == null || resolvedTypeOrNull == ProjectType.AUTO_DETECT) {
             evaluateGenericCoreRules(confirmedText, items);
         } else {
             switch (resolvedTypeOrNull) {
-                case WEBSITE_WEB_APP -> evaluateWebRules(confirmedText, commerceMentioned, notificationsMentioned, accountContextMentioned, dynamicContentMentioned, items);
+                case WEBSITE_WEB_APP -> evaluateWebRules(
+                    confirmedText,
+                    commerceMentioned,
+                    notificationsMentioned,
+                    accountContextMentioned,
+                    dynamicContentMentioned,
+                    hospitalityContextMentioned,
+                    items
+                );
                 case MOBILE_APP -> evaluateMobileRules(confirmedText, notificationsMentioned, items);
                 case API_BACKEND_SERVICE -> evaluateApiRules(confirmedText, items);
                 case AUTO_DETECT -> evaluateGenericCoreRules(confirmedText, items);
@@ -155,6 +171,7 @@ public class MissingInformationChecklistService {
         boolean notificationsMentioned,
         boolean accountContextMentioned,
         boolean dynamicContentMentioned,
+        boolean hospitalityContextMentioned,
         List<MissingChecklistItem> items
     ) {
         addIfIncomplete(
@@ -266,6 +283,20 @@ public class MissingInformationChecklistService {
             List.of(ImpactDimension.ACCEPTANCE_CRITERIA),
             evaluateWebResponsive(confirmed)
         );
+
+        if (hospitalityContextMentioned) {
+            addIfIncomplete(
+                items,
+                "web-hospitality-optional",
+                "Optional cafe/restaurant scope: menu display, hours/location, contact info, reservations & online ordering",
+                "Mentioning a hospitality business indicates domain context, not confirmed interactive features. Confirm which informational sections or optional ordering/reservation flows are actually required.",
+                "Separates optional commerce or booking systems from a straightforward informational website before estimating cost or backend scope.",
+                "Business domain scope",
+                DecisionCategory.OPTIONAL_SCOPE_DECISION,
+                List.of(ImpactDimension.PROJECT_SCOPE, ImpactDimension.DEVELOPMENT_EFFORT),
+                EvaluationOutcome.missing()
+            );
+        }
 
         addIfIncomplete(
             items,

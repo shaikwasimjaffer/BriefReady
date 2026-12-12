@@ -2,7 +2,18 @@ const EXPLICIT_OS_OR_STACK_PATTERN =
   /\b(?:android|ios|iphone|ipad|windows|macos|linux|java|spring(?:\s+boot)?|react(?:\s+native)?|angular|vue|next\.?js|node\.?js|python|django|flask|kotlin|swift|flutter|typescript|\.net|golang|rust|php|laravel|ruby|rails|tailwind|postgres(?:ql)?|mysql|mongodb|redis|sqlite|dynamodb|firebase|supabase|aws|azure|gcp|vercel|netlify|heroku|render|koyeb|docker|kubernetes|self[- ]hosted|chrome|safari|firefox|edge|wcag|oauth2?|jwt|sso|saml|stripe|paypal|razorpay|square|adyen|braintree|twilio|sendgrid|mailgun|postmark|openapi|swagger|graphql|grpc|websocket)\b/i;
 
 const PRODUCT_DELIVERABLE_NOUN_PATTERN =
-  /\b(?:website|web\s*app(?:lication)?|e-commerce\s+website|ecommerce\s+website|web\s+platform|mobile\s+app(?:lication)?|mobile\s+platform|cross-platform\s+app|rest\s+api|graphql\s+api|backend\s+(?:service|api)|api\s+service|application|platform)\b/i;
+  /\b(?:websites?|web\s*sites?|web\s*app(?:lication)?s?|mobile\s+websites?|mobile\s+web\s*sites?|mobile\s+sites?|e-commerce\s+(?:web)?sites?|ecommerce\s+(?:web)?sites?|web\s+platform|mobile\s+app(?:lication)?s?|mobile\s+platform|cross-platform\s+apps?|rest\s+apis?|graphql\s+apis?|backend\s+(?:service|api)|api\s+service|landing\s+pages?|applications?|platforms?)\b/i;
+
+const BUSINESS_DOMAIN_NOUNS = new Set([
+  'cafe', 'cafes', 'coffee shop', 'coffee house', 'bakery', 'bakeries',
+  'restaurant', 'restaurants', 'bistro', 'diner', 'pizzeria', 'salon', 'spa',
+  'gym', 'fitness studio', 'dental clinic', 'clinic', 'clinics',
+  'photography business', 'boutique', 'bookstore', 'hotel', 'pharmacy',
+  'agency', 'real estate', 'business', 'company', 'brand', 'shop', 'store',
+]);
+
+const BUSINESS_CONTEXT_PREFIX_PATTERN =
+  /^(?:business\s*(?:context|domain|type|industry)?|industry|domain|company|venue|for(?:\s+a|\s+the)?)\s*[:\-\s]+(.+)$/i;
 
 const FUNCTIONAL_ACTION_TERMS = [
   'track',
@@ -17,8 +28,10 @@ const FUNCTIONAL_ACTION_TERMS = [
   'buy',
   'checkout',
   'pay',
+  'payment',
   'cart',
   'order',
+  'ordering',
   'manage',
   'edit',
   'delete',
@@ -40,7 +53,12 @@ const FUNCTIONAL_ACTION_TERMS = [
   'borrow',
   'return',
   'book',
+  'booking',
   'schedule',
+  'reservation',
+  'reservations',
+  'reserve',
+  'menu',
   'dashboard',
   'email',
   'export',
@@ -52,6 +70,64 @@ const FUNCTIONAL_ACTION_TERMS = [
   'allow users',
   'allow customers',
 ];
+
+const VAGUE_DESIGN_TERMS = [
+  'clean and simple',
+  'clean',
+  'simple',
+  'modern',
+  'user-friendly',
+  'user friendly',
+  'smoothly',
+  'responsive',
+  'responsiveness',
+  'mobile-first',
+  'mobile first',
+  'mobile-friendly',
+  'mobile friendly',
+  'mobile optimization',
+  'mobile optimisation',
+  'attractive',
+  'easy to use',
+  'aesthetic',
+  'visual',
+  'branding',
+];
+
+export function isBusinessContextRequirement(text, semanticCategory) {
+  if (!text || !text.trim()) return false;
+  const lower = text.trim().toLowerCase().replace(/\.$/, '').trim();
+  if (
+    PRODUCT_DELIVERABLE_NOUN_PATTERN.test(lower) ||
+    hasFunctionalAction(lower) ||
+    EXPLICIT_OS_OR_STACK_PATTERN.test(lower)
+  ) {
+    return false;
+  }
+  if (semanticCategory === 'BUSINESS_CONTEXT') return true;
+  if (BUSINESS_DOMAIN_NOUNS.has(lower)) return true;
+  const m = lower.match(BUSINESS_CONTEXT_PREFIX_PATTERN);
+  if (m) {
+    const remainder = m[1].trim();
+    if (
+      BUSINESS_DOMAIN_NOUNS.has(remainder) ||
+      (!hasFunctionalAction(remainder) && !PRODUCT_DELIVERABLE_NOUN_PATTERN.test(remainder))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isDesignExpectationOnly(text) {
+  if (!text || !text.trim()) return false;
+  const lower = text.trim().toLowerCase();
+  return (
+    VAGUE_DESIGN_TERMS.some((t) => lower.includes(t)) &&
+    !PRODUCT_DELIVERABLE_NOUN_PATTERN.test(lower) &&
+    !hasFunctionalAction(lower)
+  );
+}
 
 function hasFunctionalAction(lower) {
   return FUNCTIONAL_ACTION_TERMS.some((term) => lower.includes(term));
@@ -275,13 +351,22 @@ export function computeDerivedBriefFields({
     .filter((r) => {
       const trustedOrEdited = isServerEvidenceTrusted(r.sourceEvidence?.verificationStatus) || r.userReclassified || r.userEditedText;
       if (!trustedOrEdited) return false;
-      if (r.semanticCategory === 'TARGET_AUDIENCE' || r.semanticCategory === 'PRIMARY_PROJECT_DELIVERABLE') {
+      if (
+        r.semanticCategory === 'TARGET_AUDIENCE' ||
+        r.semanticCategory === 'PRIMARY_PROJECT_DELIVERABLE' ||
+        r.semanticCategory === 'BUSINESS_CONTEXT' ||
+        r.semanticCategory === 'DESIGN_REQUIREMENT' ||
+        r.semanticCategory === 'TIMELINE_REQUIREMENT' ||
+        r.semanticCategory === 'RESPONSIBILITY_DEPENDENCY'
+      ) {
         return false;
       }
       return (
         !isPlatformConstraintText(r.requirement) &&
         !isGenericObjectiveOrDeliverableOnly(r.requirement) &&
-        !isAudienceOnlyRequirement(r.requirement)
+        !isAudienceOnlyRequirement(r.requirement) &&
+        !isBusinessContextRequirement(r.requirement, r.semanticCategory) &&
+        !isDesignExpectationOnly(r.requirement)
       );
     })
     .map((r) => r.requirement);

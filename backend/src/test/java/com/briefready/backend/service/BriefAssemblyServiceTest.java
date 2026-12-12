@@ -268,6 +268,49 @@ class BriefAssemblyServiceTest {
         assertEquals(List.of(BriefAssemblyService.TO_BE_CONFIRMED), apiBrief.technicalConstraints());
     }
 
+    @Test
+    void excludesBusinessContextAndDesignExpectationsFromFunctionalScopeAndDeliverables() {
+        String cafeRaw = "hi i want a mobile website for cafe";
+        List<VerifiedRequirement> cafeReqs = List.of(
+            confirmed("Mobile website", "mobile website"),
+            new VerifiedRequirement(
+                "Business context: cafe",
+                RequirementClassification.CONFIRMED,
+                new SourceEvidence("cafe", 30, 34, VerificationStatus.VERIFIED, null),
+                "Business domain"
+            ),
+            new VerifiedRequirement(
+                "Mobile-responsive layout",
+                RequirementClassification.CONFIRMED,
+                new SourceEvidence("mobile", 12, 18, VerificationStatus.VERIFIED, null),
+                "Responsive expectation"
+            )
+        );
+        AiDraftBrief cafeDraft = new AiDraftBrief(
+            "Client wants a mobile website for a cafe.",
+            "Build a mobile website for a cafe.",
+            "Cafe owners and customers",
+            List.of("Cafe", "Mobile-responsive layout"),
+            List.of("Mobile-responsive layout"),
+            List.of("Cafe"),
+            List.of("Mobile website", "Cafe"),
+            List.of(),
+            List.of(),
+            "To be confirmed.",
+            "To be confirmed."
+        );
+        EditableBrief cafeBrief = service.assembleBrief(cafeRaw, "Mobile website for a cafe", cafeDraft, cafeReqs, List.of(), List.of());
+        List<DeliverableItem> cafeDeliverables = service.buildDeliverablesChecklistFromRequirements(cafeDraft, cafeReqs, List.of());
+
+        assertEquals(1, cafeDeliverables.size());
+        assertEquals("Mobile website", cafeDeliverables.get(0).title());
+        assertTrue(cafeDeliverables.get(0).includedFunctionalFeatures().isEmpty());
+        assertEquals(List.of(BriefAssemblyService.TO_BE_CONFIRMED), cafeBrief.functionalRequirements());
+        assertEquals("To be confirmed.", cafeBrief.targetUsers());
+        assertFalse(cafeBrief.deliverables().stream().anyMatch(d -> d.toLowerCase().contains("cafe") && !d.toLowerCase().contains("mobile website")));
+        assertEquals("Build a mobile website for a cafe.", cafeBrief.projectObjective());
+    }
+
     private VerifiedRequirement confirmed(String requirement, String quote) {
         return new VerifiedRequirement(
             requirement,

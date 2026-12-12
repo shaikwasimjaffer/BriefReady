@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,6 +37,18 @@ import org.springframework.stereotype.Service;
 public class RequirementAnalysisService {
 
     private static final int MAX_EXTRACTED_ITEMS = 50;
+    private static final Pattern WEBSITE_SIGNAL_PATTERN = Pattern.compile(
+        "\\b(?:websites?|web\\s*sites?|web\\s*apps?|web\\s*applications?|mobile\\s+websites?|mobile\\s+web\\s*sites?|mobile\\s+sites?|mobile[-\\s]friendly\\s+websites?|responsive\\s+(?:mobile\\s+)?websites?|e-?commerce\\s+(?:web)?sites?|landing\\s+pages?)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern NATIVE_MOBILE_SIGNAL_PATTERN = Pattern.compile(
+        "\\b(?:android|ios|iphone|ipad|mobile\\s+apps?|mobile\\s+applications?|native\\s+apps?|cross[-\\s]platform\\s+apps?|flutter|react\\s+native|play\\s+store|app\\s+store|apk|ipa|ordering\\s+apps?)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
+    private static final Pattern API_SIGNAL_PATTERN = Pattern.compile(
+        "\\b(?:rest\\s+api|graphql\\s+api|backend\\s+(?:service|api)|api\\s+service|microservices?)\\b",
+        Pattern.CASE_INSENSITIVE
+    );
     private static final String HUMAN_REVIEW_NOTICE =
         "Human review required: Lexical evidence verification confirms exact quotation presence, "
             + "not semantic interpretation. Review and edit all findings before sharing with a client.";
@@ -77,14 +90,18 @@ public class RequirementAnalysisService {
         verification = repairAndReverifyIfNeeded(projectRequest, boundedRequirements, verification);
         List<VerifiedRequirement> verifiedRequirements = verification.verifiedRequirements();
 
+        ProjectType aiDetectedEnum = resolveProjectType(requestedType, aiResult.detectedProjectType());
         ProjectType resolvedEnum = resolveProjectTypeWithFallback(
             requestedType,
             aiResult.detectedProjectType(),
             rawText
         );
+        boolean overriddenMobileSite = requestedType == ProjectType.AUTO_DETECT
+            && aiDetectedEnum == ProjectType.MOBILE_APP
+            && resolvedEnum == ProjectType.WEBSITE_WEB_APP;
         String resolvedLabel = resolvedEnum != null ? resolvedEnum.displayName() : "Uncertain";
-        String confidence = resolveConfidence(requestedType, aiResult.projectTypeConfidence());
-        String rationale = resolveRationale(requestedType, resolvedLabel, aiResult.projectTypeRationale());
+        String confidence = resolveConfidence(requestedType, aiResult.projectTypeConfidence(), overriddenMobileSite);
+        String rationale = resolveRationale(requestedType, resolvedLabel, aiResult.projectTypeRationale(), overriddenMobileSite);
 
         List<MissingChecklistItem> missingChecklist =
             checklistService.evaluate(rawText, resolvedEnum, verifiedRequirements);
@@ -318,28 +335,38 @@ public class RequirementAnalysisService {
         String rawText
     ) {
         ProjectType resolved = resolveProjectType(requestedType, detected);
-        if (resolved != null || requestedType != ProjectType.AUTO_DETECT || rawText == null) {
+        if (requestedType != ProjectType.AUTO_DETECT || rawText == null) {
             return resolved;
         }
-        String lower = rawText.toLowerCase(Locale.ROOT);
-        boolean web = lower.contains("website") || lower.contains("web app") || lower.contains("e-commerce") || lower.contains("ecommerce");
-        boolean mobile = lower.contains("mobile app") || lower.contains("mobile application") || lower.contains("android") || lower.contains("ios");
-        boolean api = lower.contains("rest api") || lower.contains("backend service") || lower.contains("backend api");
-        if (api && !web && !mobile) {
+        boolean hasWebSignal = WEBSITE_SIGNAL_PATTERN.matcher(rawText).find();
+        boolean hasNativeMobileSignal = NATIVE_MOBILE_SIGNAL_PATTERN.matcher(rawText).find();
+        boolean hasApiSignal = API_SIGNAL_PATTERN.matcher(rawText).find();
+
+        // Semantic guard: "mobile website" / "mobile-friendly website" without native app signals is WEBSITE_WEB_APP, never MOBILE_APP.
+        if (hasWebSignal && !hasNativeMobileSignal && (resolved == null || resolved == ProjectType.MOBILE_APP)) {
+            return ProjectType.WEBSITE_WEB_APP;
+        }
+        if (resolved != null) {
+            return resolved;
+        }
+        if (hasApiSignal && !hasWebSignal && !hasNativeMobileSignal) {
             return ProjectType.API_BACKEND_SERVICE;
         }
-        if (mobile && !web) {
+        if (hasNativeMobileSignal && !hasWebSignal) {
             return ProjectType.MOBILE_APP;
         }
-        if (web && !mobile) {
+        if (hasWebSignal && !hasNativeMobileSignal) {
             return ProjectType.WEBSITE_WEB_APP;
         }
         return null;
     }
 
-    private String resolveConfidence(ProjectType requestedType, String aiConfidence) {
+    private String resolveConfidence(ProjectType requestedType, String aiConfidence, boolean overriddenMobileSite) {
         if (requestedType != ProjectType.AUTO_DETECT) {
             return "EXPLICIT";
+        }
+        if (overriddenMobileSite) {
+            return "HIGH";
         }
         if (aiConfidence == null || aiConfidence.isBlank()) {
             return "LOW";
@@ -347,9 +374,17 @@ public class RequirementAnalysisService {
         return aiConfidence.trim().toUpperCase(Locale.ROOT);
     }
 
-    private String resolveRationale(ProjectType requestedType, String resolvedLabel, String aiRationale) {
+    private String resolveRationale(
+        ProjectType requestedType,
+        String resolvedLabel,
+        String aiRationale,
+        boolean overriddenMobileSite
+    ) {
         if (requestedType != ProjectType.AUTO_DETECT) {
             return "Explicitly selected by the user as " + requestedType.displayName() + ".";
+        }
+        if (overriddenMobileSite) {
+            return "Resolved as Website / Web Application because the request specifies a website optimised for mobile screens rather than a native Android/iOS mobile application.";
         }
         if (aiRationale != null && !aiRationale.isBlank()) {
             return aiRationale.trim();

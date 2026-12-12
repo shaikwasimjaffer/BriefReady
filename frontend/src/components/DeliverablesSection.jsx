@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ListChecks, PanelRightOpen, Plus, Trash2 } from 'lucide-react';
+import AutoResizeTextarea from './AutoResizeTextarea';
 
 export default function DeliverablesSection({
   deliverables,
@@ -32,22 +33,22 @@ export default function DeliverablesSection({
     <section
       id="deliverables-section"
       aria-labelledby="deliverables-heading"
-      className="overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
+      className="scroll-mt-20 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white shadow-2xs"
     >
       <div className="flex flex-col gap-2 border-b border-[#E5E7EB] px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5">
         <div className="flex items-center gap-2">
-          <ListChecks className="h-4 w-4 text-[#7776D8]" aria-hidden="true" />
+          <ListChecks className="h-4 w-4 text-[#4F4EC0]" aria-hidden="true" />
           <div>
-            <h3 id="deliverables-heading" className="text-sm font-semibold text-[#202939]">
+            <h2 id="deliverables-heading" className="text-base font-semibold text-[#202939]">
               Deliverables Checklist
-            </h3>
-            <p className="text-xs text-[#667085]">
+            </h2>
+            <p className="text-xs text-[#475467]">
               Primary verified project outputs and nested functional capabilities. Edit inline or select a row to
               inspect provenance.
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5 text-[11px]">
+        <div className="flex flex-wrap gap-1.5 text-xs">
           <span className="rounded border border-emerald-200 bg-[#DFF4E8] px-2 py-0.5 font-medium text-emerald-900">
             Scope Confirmed: {confirmedCount}
           </span>
@@ -58,7 +59,7 @@ export default function DeliverablesSection({
       </div>
 
       {deliverables.length === 0 ? (
-        <p className="p-4 text-xs text-[#667085] sm:p-5">No deliverables added yet.</p>
+        <p className="p-4 text-sm text-[#475467] sm:p-5">No deliverables added yet.</p>
       ) : (
         <div className="divide-y divide-[#E5E7EB]">
           {deliverables.map((item, idx) => {
@@ -76,8 +77,8 @@ export default function DeliverablesSection({
                 <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start lg:justify-between">
                   <div className="min-w-0 flex-1 space-y-2">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                      <input
-                        type="text"
+                      <AutoResizeTextarea
+                        minRows={1}
                         aria-label={`Deliverable title ${idx + 1}`}
                         value={displayTitle}
                         onClick={(e) => {
@@ -86,20 +87,20 @@ export default function DeliverablesSection({
                         }}
                         onFocus={() => onSelectDeliverable?.(idx)}
                         onChange={(e) => onUpdateDeliverableTitle(idx, e.target.value)}
-                        className={`w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs font-semibold focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20 ${
-                          item.completed ? 'text-[#98A2B3] line-through' : 'text-[#202939]'
+                        className={`w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-sm font-semibold focus:border-[#4F4EC0] focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/20 ${
+                          item.completed ? 'text-[#596579] line-through' : 'text-[#202939]'
                         }`}
                       />
                     </div>
 
                     {hasDistinctDescription && (
-                      <input
-                        type="text"
+                      <AutoResizeTextarea
+                        minRows={1}
                         aria-label={`Deliverable description ${idx + 1}`}
                         value={item.description}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => onUpdateDeliverable(idx, e.target.value)}
-                        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/60 px-2.5 py-1 text-xs text-[#667085] focus:border-[#7776D8] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
+                        className="w-full rounded-md border border-[#E5E7EB] bg-[#F7F8FC]/60 px-2.5 py-1.5 text-xs text-[#475467] focus:border-[#4F4EC0] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/20"
                       />
                     )}
                   </div>
@@ -108,10 +109,10 @@ export default function DeliverablesSection({
                     <label
                       onClick={(e) => e.stopPropagation()}
                       title="Track delivery completion independently from scope confirmation"
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] font-medium transition ${
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                         item.completed
                           ? 'border-emerald-200 bg-[#DFF4E8]/70 text-emerald-900'
-                          : 'border-[#E5E7EB] bg-[#F7F8FC] text-[#667085] hover:bg-white'
+                          : 'border-[#E5E7EB] bg-[#F7F8FC] text-[#475467] hover:bg-white'
                       }`}
                     >
                       <input
@@ -119,7 +120,7 @@ export default function DeliverablesSection({
                         aria-label={`Mark deliverable ${item.description} complete`}
                         checked={Boolean(item.completed)}
                         onChange={() => onToggleDeliverable(idx)}
-                        className="h-3.5 w-3.5 rounded border-[#E5E7EB] text-[#5B5AC7] focus:ring-[#7776D8]"
+                        className="h-3.5 w-3.5 rounded border-[#E5E7EB] text-[#4F4EC0] focus:ring-[#4F4EC0]"
                       />
                       <span>{item.completed ? 'Completed' : 'Mark complete'}</span>
                     </label>
@@ -129,7 +130,7 @@ export default function DeliverablesSection({
                       value={item.status || 'To be confirmed'}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => onUpdateDeliverableStatus(idx, e.target.value)}
-                      className={`rounded-md border px-2 py-1 text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-[#7776D8]/30 ${
+                      className={`rounded-md border px-2 py-1 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/30 ${
                         item.status === 'Confirmed'
                           ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
                           : 'border-amber-200 bg-[#FFF2D6] text-amber-900'
@@ -140,13 +141,13 @@ export default function DeliverablesSection({
                     </select>
 
                     {item.userEdited && (
-                      <span className="rounded border border-[#E5E7EB] bg-white px-1.5 py-0.5 text-[10px] font-medium text-[#667085]">
+                      <span className="rounded border border-[#E5E7EB] bg-white px-2 py-0.5 text-xs font-medium text-[#475467]">
                         Edited
                       </span>
                     )}
 
                     {item.needsSyncReview && (
-                      <span className="rounded border border-amber-200 bg-[#FFF2D6] px-1.5 py-0.5 text-[10px] font-medium text-amber-900">
+                      <span className="rounded border border-amber-200 bg-[#FFF2D6] px-2 py-0.5 text-xs font-medium text-amber-900">
                         {item.sourceRequirementRemoved ? 'Source requirement removed' : 'Source changed — review'}
                       </span>
                     )}
@@ -158,9 +159,9 @@ export default function DeliverablesSection({
                         (onInspectDeliverable || onSelectDeliverable)?.(idx);
                       }}
                       aria-label={`Inspect deliverable ${idx + 1}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-[#7776D8]/40 hover:text-[#4F4EC0]"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#475467] transition hover:border-[#4F4EC0]/40 hover:text-[#4F4EC0]"
                     >
-                      <PanelRightOpen className="h-3 w-3" aria-hidden="true" />
+                      <PanelRightOpen className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Inspect</span>
                     </button>
 
@@ -171,9 +172,9 @@ export default function DeliverablesSection({
                         onRemoveDeliverable(idx);
                       }}
                       aria-label={`Remove deliverable ${item.description}`}
-                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-[11px] font-medium text-[#667085] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                      className="inline-flex items-center gap-1 rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#475467] transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
                     >
-                      <Trash2 className="h-3 w-3" aria-hidden="true" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                       <span>Remove</span>
                     </button>
                   </div>
@@ -182,7 +183,7 @@ export default function DeliverablesSection({
                 {(item.sourceRequirementOrReason ||
                   item.relatedClarification ||
                   (item.includedFunctionalFeatures && item.includedFunctionalFeatures.length > 0)) && (
-                  <div className="mt-2.5 space-y-2 text-[11px] text-[#667085]">
+                  <div className="mt-2.5 space-y-2 text-xs text-[#475467]">
                     {item.sourceRequirementOrReason && (
                       <p>
                         <span className="font-medium text-[#202939]">Source:</span> {item.sourceRequirementOrReason}
@@ -190,7 +191,7 @@ export default function DeliverablesSection({
                     )}
                     {item.includedFunctionalFeatures && item.includedFunctionalFeatures.length > 0 && (
                       <div className="rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-3 py-2">
-                        <p className="text-[11px] font-semibold text-[#202939]">
+                        <p className="text-xs font-semibold text-[#202939]">
                           Confirmed Functional Capabilities Included:
                         </p>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4 text-xs text-[#202939]">
@@ -221,13 +222,13 @@ export default function DeliverablesSection({
           value={newDescription}
           onChange={(e) => setNewDescription(e.target.value)}
           placeholder="Add a deliverable item..."
-          className="flex-1 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs text-[#202939] placeholder:text-[#98A2B3] focus:border-[#7776D8] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/20"
+          className="flex-1 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-sm text-[#202939] placeholder:text-[#596579] focus:border-[#4F4EC0] focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/20"
         />
         <button
           type="submit"
-          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40"
+          className="inline-flex items-center justify-center gap-1.5 rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] focus:outline-none focus:ring-2 focus:ring-[#4F4EC0]/40"
         >
-          <Plus className="h-3.5 w-3.5 text-[#7776D8]" aria-hidden="true" />
+          <Plus className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
           Add Deliverable
         </button>
       </form>

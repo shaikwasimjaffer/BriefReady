@@ -6,13 +6,13 @@
     --br-surface: #FFFFFF;
     --br-surface-subtle: #F9FAFB;
     --br-text-primary: #202939;
-    --br-text-secondary: #667085;
-    --br-text-muted: #98A2B3;
+    --br-text-secondary: #475467;
+    --br-text-muted: #596579;
     --br-border: #E5E7EB;
-    --br-accent: #7776D8;
-    --br-accent-strong: #5B5AC7;
+    --br-accent: #5B5AC7;
+    --br-accent-strong: #4F4EC0;
     --br-accent-soft: #F0F0FF;
-    --br-blue: #4F7CCF;
+    --br-blue: #2557B8;
     --br-green-soft: #DFF4E8;
     --br-amber-soft: #FFF2D6;
     --br-radius-md: 0.5rem;
@@ -24,15 +24,28 @@
     color: var(--br-text-primary);
     background-color: var(--br-bg);
     scroll-behavior: smooth;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
   }
 
   section[id] {
-    scroll-margin-top: 4.5rem;
+    scroll-margin-top: 5rem;
   }
 
   button:not(:disabled),
   select:not(:disabled),
   [role="button"]:not([aria-disabled="true"]) {
     cursor: pointer;
+  }
+
+  button:focus-visible,
+  select:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #4F4EC0;
+    outline-offset: 2px;
   }
 }
