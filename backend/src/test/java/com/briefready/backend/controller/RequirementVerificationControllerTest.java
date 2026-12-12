@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.briefready.backend.HealthController;
+import com.briefready.backend.config.SecurityConfig;
 import com.briefready.backend.exception.GlobalExceptionHandler;
 import com.briefready.backend.service.SourceIntegrityGateService;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = {RequirementVerificationController.class, HealthController.class})
-@Import({SourceIntegrityGateService.class, GlobalExceptionHandler.class})
+@Import({SourceIntegrityGateService.class, GlobalExceptionHandler.class, SecurityConfig.class})
 class RequirementVerificationControllerTest {
 
     @Autowired

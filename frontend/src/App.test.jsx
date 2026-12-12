@@ -214,7 +214,10 @@ describe('BriefReady App', () => {
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
     expect(await screen.findByText(/executive summary/i)).toBeInTheDocument();
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const analysisCallsBeforeEdits = globalThis.fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/api/analysis')
+    );
+    expect(analysisCallsBeforeEdits).toHaveLength(1);
 
     // Toggle deliverable completion, change status, and add a custom deliverable
     const checkbox = screen.getByLabelText(/mark deliverable online appointment booking complete/i);
@@ -229,7 +232,10 @@ describe('BriefReady App', () => {
     expect(screen.getByLabelText(/10\. Deliverables/i).value).toContain('Deployment handoff guide');
 
     // No extra Gemini requests triggered during edits
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const analysisCallsAfterEdits = globalThis.fetch.mock.calls.filter(([url]) =>
+      String(url).includes('/api/analysis')
+    );
+    expect(analysisCallsAfterEdits).toHaveLength(1);
 
     // Copy Project Brief & Copy Requirements
     fireEvent.click(screen.getByRole('button', { name: /copy requirements/i }));

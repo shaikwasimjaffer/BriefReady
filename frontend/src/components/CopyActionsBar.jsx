@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, FileDown, PlugZap } from 'lucide-react';
 import { copyTextToClipboard } from '../utils/clipboard';
 import {
   formatClarificationQuestionsMarkdown,
@@ -9,7 +9,7 @@ import {
   formatRequirementsMarkdown,
 } from '../utils/formatters';
 
-export default function CopyActionsBar({ analysis }) {
+export default function CopyActionsBar({ analysis, onOpenExport }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [copyError, setCopyError] = useState('');
 
@@ -55,7 +55,7 @@ export default function CopyActionsBar({ analysis }) {
   ];
 
   return (
-    <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 shadow-2xs">
+    <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 shadow-2xs space-y-2.5">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <span className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
           Export Markdown
@@ -93,6 +93,33 @@ export default function CopyActionsBar({ analysis }) {
           })}
         </div>
       </div>
+
+      {onOpenExport && (
+        <div className="flex flex-col gap-2 border-t border-[#F0F1F5] pt-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
+            Handoff &amp; Trackers
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onOpenExport('documents')}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#EFEFFB]"
+            >
+              <FileDown className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
+              Export PDF / DOCX
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenExport('integrations')}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#EFEFFB]"
+            >
+              <PlugZap className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
+              Push to Jira / Linear
+            </button>
+          </div>
+        </div>
+      )}
+
       {copyError && <p className="mt-2 text-xs text-rose-600">{copyError}</p>}
     </div>
   );

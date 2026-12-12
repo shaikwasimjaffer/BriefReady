@@ -6,12 +6,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.briefready.backend.config.SecurityConfig;
 import com.briefready.backend.domain.DeliverableItem;
 import com.briefready.backend.domain.EditableBrief;
 import com.briefready.backend.domain.ProjectType;
 import com.briefready.backend.dto.AnalysisResponse;
 import com.briefready.backend.dto.RequirementCounts;
 import com.briefready.backend.exception.AiAnalysisException;
+import com.briefready.backend.security.ClientIpResolver;
 import com.briefready.backend.service.AnalysisTrafficGuard;
 import com.briefready.backend.service.RequirementAnalysisService;
 import java.util.List;
@@ -25,7 +27,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(AnalysisController.class)
-@Import(AnalysisTrafficGuard.class)
+@Import({AnalysisTrafficGuard.class, ClientIpResolver.class, SecurityConfig.class})
 class AnalysisControllerTest {
 
     @Autowired

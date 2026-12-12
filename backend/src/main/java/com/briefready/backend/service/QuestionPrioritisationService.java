@@ -456,7 +456,9 @@ public class QuestionPrioritisationService {
     private boolean isStandaloneTimelineQuestion(String lower) {
         return (lower.contains("deadline") || lower.contains("timeline") || lower.contains("timeframe")
             || lower.contains("launch date") || lower.contains("delivery date") || lower.contains("target date")
-            || lower.contains("quickly") || lower.contains("completed") || lower.contains("schedule"))
+            || lower.contains("quickly") || lower.contains("quick turnaround") || lower.contains("fast turnaround")
+            || lower.contains("fast delivery") || lower.contains("quick delivery") || lower.contains("asap")
+            || lower.contains("urgent") || lower.contains("completed") || lower.contains("schedule"))
             && !lower.contains("notification")
             && !lower.contains("reminder");
     }

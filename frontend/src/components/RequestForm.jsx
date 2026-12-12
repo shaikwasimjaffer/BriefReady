@@ -112,7 +112,7 @@ export default function RequestForm({
 
             <div className="flex items-center gap-1.5 pt-1 text-xs text-[#475467] sm:pt-5">
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#596579]" aria-hidden="true" />
-              <span>Processed via Gemini API; stateless, no database persistence.</span>
+              <span>Processed via Gemini API; save anytime into PostgreSQL versions.</span>
             </div>
           </div>
 

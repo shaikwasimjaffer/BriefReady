@@ -363,4 +363,21 @@ class QuestionPrioritisationServiceTest {
         assertTrue(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("copy, images, and branding assets")));
         assertFalse(questions.stream().anyMatch(q -> q.question().toLowerCase().contains("database storage or a content management system")));
     }
+
+    @Test
+    void avoidsLowRankingForQuickOrUrgentTimelineClarifications() {
+        assertNotEquals(
+            QuestionPriority.LOW,
+            service.determinePriority(
+                "What is the target quick turnaround schedule for launch?",
+                "Quick turnaround",
+                List.of(ImpactDimension.DELIVERY_TIMELINE),
+                DecisionCategory.CONDITIONAL_DECISION
+            )
+        );
+        assertEquals(
+            CanonicalDecisionTopic.TIMELINE_DELIVERY,
+            CanonicalDecisionTopic.classify("Fast turnaround delivery expectation")
+        );
+    }
 }

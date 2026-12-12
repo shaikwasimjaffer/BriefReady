@@ -1,7 +1,4 @@
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080')
-  .trim()
-  .replace(/\/+$/, '')
-  .replace(/\/api$/, '');
+import { buildApiUrl } from './httpClient';
 
 export const MAX_REQUEST_LENGTH = 10000;
 
@@ -23,8 +20,9 @@ export const SAMPLE_CLIENT_REQUEST =
 export async function analyzeRequest({ rawText, projectType }) {
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}/api/analysis`, {
+    response = await fetch(buildApiUrl('/api/analysis'), {
       method: 'POST',
+      credentials: 'include',
       headers: {
         'Content-Type': 'application/json',
         Accept: 'application/json',

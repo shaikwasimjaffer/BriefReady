@@ -67,7 +67,7 @@ public enum CanonicalDecisionTopic {
         if (containsAny(lower, "tech stack", "technology stack", "programming language", "framework", "libraries", "preferred technologies")) {
             return TECH_STACK;
         }
-        if (containsAny(lower, "timeline", "deadline", "launch date", "delivery date", "target date", "timeframe", "quickly", "quick delivery", "fast delivery", "milestone", "by what date", "when should")) {
+        if (containsAny(lower, "timeline", "deadline", "launch date", "delivery date", "target date", "timeframe", "quickly", "quick delivery", "quick turnaround", "fast delivery", "fast turnaround", "asap", "urgent", "urgently", "milestone", "by what date", "when should")) {
             return TIMELINE_DELIVERY;
         }
         if (containsAny(lower, "target audience", "target user", "intended audience", "intended user", "who is the intended", "who are the primary users", "user persona")) {

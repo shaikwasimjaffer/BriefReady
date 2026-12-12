@@ -2,6 +2,7 @@ package com.briefready.backend.controller;
 
 import com.briefready.backend.dto.AnalysisRequest;
 import com.briefready.backend.dto.AnalysisResponse;
+import com.briefready.backend.security.ClientIpResolver;
 import com.briefready.backend.service.AnalysisTrafficGuard;
 import com.briefready.backend.service.RequirementAnalysisService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,13 +21,16 @@ public class AnalysisController {
 
     private final RequirementAnalysisService analysisService;
     private final AnalysisTrafficGuard trafficGuard;
+    private final ClientIpResolver clientIpResolver;
 
     public AnalysisController(
         RequirementAnalysisService analysisService,
-        AnalysisTrafficGuard trafficGuard
+        AnalysisTrafficGuard trafficGuard,
+        ClientIpResolver clientIpResolver
     ) {
         this.analysisService = analysisService;
         this.trafficGuard = trafficGuard;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping
@@ -34,21 +38,9 @@ public class AnalysisController {
         @Valid @RequestBody AnalysisRequest request,
         HttpServletRequest httpRequest
     ) throws Exception {
-        String clientIp = extractClientIp(httpRequest);
+        String clientIp = clientIpResolver.resolve(httpRequest);
         try (AutoCloseable ignored = trafficGuard.acquire(clientIp)) {
             return analysisService.analyze(request);
         }
-    }
-
-    private String extractClientIp(HttpServletRequest request) {
-        if (request == null) {
-            return "unknown";
-        }
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            int comma = forwarded.indexOf(',');
-            return (comma >= 0 ? forwarded.substring(0, comma) : forwarded).trim();
-        }
-        return request.getRemoteAddr();
     }
 }

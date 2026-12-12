@@ -149,3 +149,19 @@ export function formatFullAnalysisMarkdown(analysis) {
     formatDeliverablesMarkdown(analysis.deliverablesChecklist),
   ].join('\n');
 }
+
+export function formatUtcTimestamp(isoValue) {
+  if (!isoValue) return 'Just now';
+  try {
+    const d = new Date(isoValue);
+    if (Number.isNaN(d.getTime())) return String(isoValue);
+    return d.toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return String(isoValue);
+  }
+}

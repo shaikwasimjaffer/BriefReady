@@ -1,20 +1,56 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Info } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CheckCircle2, Info, Sparkles } from 'lucide-react';
 import {
   analyzeRequest,
   MAX_REQUEST_LENGTH,
   SAMPLE_CLIENT_REQUEST,
 } from './api/analysisClient';
+import {
+  addDeveloperReviewComment,
+  createProjectReview,
+  getDeveloperReviewDetail,
+  getReviewDashboard,
+  listProjectReviews,
+  revokeClientReview,
+} from './api/collaborationClient';
+import {
+  compareProjectVersions,
+  createProject,
+  deleteProject,
+  getAuthMe,
+  getDemoConfig,
+  getProjectDetail,
+  getProjectVersion,
+  hydrateWorkspaceFromVersion,
+  listProjects,
+  loginAccount,
+  loginDemoAccount,
+  logoutAccount,
+  registerAccount,
+  resetDemoWorkspace,
+  restoreProjectVersion,
+  saveProjectVersion,
+  serializeWorkspaceToVersionPayload,
+  updateProjectMeta,
+} from './api/workspaceClient';
+import AuthModal from './components/AuthModal';
+import ClientReviewDashboardView from './components/ClientReviewDashboardView';
+import ClientReviewManagerModal from './components/ClientReviewManagerModal';
 import ConfirmDialog from './components/ConfirmDialog';
 import CopyActionsBar from './components/CopyActionsBar';
 import DeliverablesSection from './components/DeliverablesSection';
 import EditableBriefSection from './components/EditableBriefSection';
 import ExecutiveSummaryPanel from './components/ExecutiveSummaryPanel';
+import ExportAndIntegrationsModal from './components/ExportAndIntegrationsModal';
 import GapsAndQuestionsSection from './components/GapsAndQuestionsSection';
+import ProjectsDashboard from './components/ProjectsDashboard';
 import PropertiesPanel from './components/PropertiesPanel';
+import PublicReviewPage from './components/PublicReviewPage';
 import RequestForm from './components/RequestForm';
 import RequirementsSection from './components/RequirementsSection';
+import SaveProjectModal from './components/SaveProjectModal';
 import Sidebar from './components/Sidebar';
+import VersionHistoryDrawer from './components/VersionHistoryDrawer';
 import WorkspaceHeader from './components/WorkspaceHeader';
 import {
   applySynchronisedBrief,
@@ -24,7 +60,17 @@ import {
   syncDeliverablesFromRequirements,
 } from './utils/stateSync';
 
+function extractReviewToken(pathname) {
+  if (!pathname) return null;
+  const match = pathname.match(/^\/review\/([^/]+)\/?$/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
 export default function App() {
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname : '/'
+  );
+
   const [rawText, setRawText] = useState('');
   const [projectType, setProjectType] = useState('AUTO_DETECT');
   const [isLoading, setIsLoading] = useState(false);
@@ -42,8 +88,101 @@ export default function App() {
   const [confirmState, setConfirmState] = useState(null);
   const navLockUntilRef = useRef(0);
 
+  // Round 3 Workspace, Auth, Collaboration & Export states
+  const [user, setUser] = useState(null);
+  const [demoConfig, setDemoConfig] = useState(null);
+  const [viewMode, setViewMode] = useState('workspace');
+  const [projects, setProjects] = useState([]);
+  const [projectsLoading, setProjectsLoading] = useState(false);
+  const [activeProject, setActiveProject] = useState(null);
+  const [projectVersions, setProjectVersions] = useState([]);
+  const [projectReviews, setProjectReviews] = useState([]);
+  const [reviewDashboard, setReviewDashboard] = useState(null);
+  const [reviewDashboardLoading, setReviewDashboardLoading] = useState(false);
+
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authContextMessage, setAuthContextMessage] = useState('');
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [reviewsModalOpen, setReviewsModalOpen] = useState(false);
+  const [exportModalState, setExportModalState] = useState({ open: false, tab: 'documents' });
+  const [workspaceNotice, setWorkspaceNotice] = useState('');
+
+  const pendingActionRef = useRef(null);
+
+  const navigatePath = useCallback((nextPath) => {
+    if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
+      window.history.pushState({}, '', nextPath);
+    }
+    setPathname(nextPath);
+  }, []);
+
   useEffect(() => {
-    if (!analysis || typeof window === 'undefined' || typeof document === 'undefined') {
+    if (typeof window === 'undefined') return undefined;
+    const handlePop = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', handlePop);
+    return () => window.removeEventListener('popstate', handlePop);
+  }, []);
+
+  const refreshProjectsList = useCallback(async () => {
+    setProjectsLoading(true);
+    try {
+      const list = await listProjects();
+      setProjects(Array.isArray(list) ? list : []);
+    } catch {
+      // Keep UI usable cleanly on transient errors
+    } finally {
+      setProjectsLoading(false);
+    }
+  }, []);
+
+  const refreshReviewDashboard = useCallback(async () => {
+    setReviewDashboardLoading(true);
+    try {
+      const data = await getReviewDashboard();
+      setReviewDashboard(data);
+    } catch {
+      // ignore cleanly
+    } finally {
+      setReviewDashboardLoading(false);
+    }
+  }, []);
+
+  const refreshProjectReviews = useCallback(async (projectId) => {
+    if (!projectId) return;
+    try {
+      const list = await listProjectReviews(projectId);
+      setProjectReviews(Array.isArray(list) ? list : []);
+    } catch {
+      // ignore cleanly
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const initSession = async () => {
+      try {
+        const [meRes, demoRes] = await Promise.allSettled([getAuthMe(), getDemoConfig()]);
+        if (!active) return;
+        if (demoRes.status === 'fulfilled' && demoRes.value) {
+          setDemoConfig(demoRes.value);
+        }
+        if (meRes.status === 'fulfilled' && meRes.value?.authenticated && meRes.value.user) {
+          setUser(meRes.value.user);
+          refreshProjectsList();
+        }
+      } catch {
+        // Non-blocking init preserves Round 2 anonymous workspace cleanly
+      }
+    };
+    initSession();
+    return () => {
+      active = false;
+    };
+  }, [refreshProjectsList]);
+
+  useEffect(() => {
+    if (!analysis || viewMode !== 'workspace' || typeof window === 'undefined' || typeof document === 'undefined') {
       return undefined;
     }
 
@@ -90,7 +229,7 @@ export default function App() {
     return () => {
       window.removeEventListener('scroll', updateActiveFromScroll);
     };
-  }, [analysis]);
+  }, [analysis, viewMode]);
 
   const counts = useMemo(
     () => (analysis ? recalculateCounts(analysis.requirements) : null),
@@ -106,6 +245,233 @@ export default function App() {
     }
     return null;
   }, [analysis, selectedItem]);
+
+  const showNotice = (msg) => {
+    setWorkspaceNotice(msg);
+    setTimeout(() => {
+      setWorkspaceNotice((prev) => (prev === msg ? '' : prev));
+    }, 4500);
+  };
+
+  const applyProjectDetail = (detail) => {
+    if (!detail?.currentVersion) return;
+    const hydrated = hydrateWorkspaceFromVersion(detail.currentVersion);
+    if (!hydrated) return;
+    const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(hydrated.analysis);
+    setOriginalAnalysis(snapshot);
+    setAnalysis({
+      ...hydrated.analysis,
+      requirements: hydrated.analysis.requirements.map((req, idx) => ({
+        ...currentAnalysis.requirements[idx],
+        ...req,
+        originalRequirement: snapshot.requirements[idx]?.requirement ?? req.requirement,
+        originalClassification: snapshot.requirements[idx]?.classification ?? req.classification,
+      })),
+    });
+    setEditedBriefFields(hydrated.editedBriefFields);
+    setStaleBriefFields(hydrated.staleBriefFields);
+    setRawText(detail.currentVersion.rawClientRequest || '');
+    setProjectType(detail.currentVersion.projectType || 'AUTO_DETECT');
+    setActiveProject(detail.project);
+    setProjectVersions(detail.versions || []);
+    setSelectedItem(null);
+    setActiveSection('overview');
+    setViewMode('workspace');
+  };
+
+  const handleAuthenticated = async (authUser, customNotice) => {
+    setUser(authUser);
+    await refreshProjectsList();
+    if (customNotice) showNotice(customNotice);
+    const pending = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (pending) {
+      pending(authUser);
+    }
+  };
+
+  const handleLogin = async (creds) => {
+    const res = await loginAccount(creds);
+    await handleAuthenticated(res.user, `Signed in as ${res.user.name}.`);
+  };
+
+  const handleRegister = async (data) => {
+    const res = await registerAccount(data);
+    await handleAuthenticated(res.user, `Account created for ${res.user.name}.`);
+  };
+
+  const handleDemoLogin = async () => {
+    const res = await loginDemoAccount();
+    await handleAuthenticated(
+      res.user,
+      'Judge Demo Sandbox active — sample versioned projects and client reviews are loaded in My Projects.'
+    );
+    if (!analysis) {
+      setViewMode('projects');
+    }
+  };
+
+  const handleLogout = async () => {
+    await logoutAccount();
+    setUser(null);
+    setProjects([]);
+    setActiveProject(null);
+    setProjectVersions([]);
+    setProjectReviews([]);
+    setReviewDashboard(null);
+    setViewMode('workspace');
+    showNotice('Signed out cleanly.');
+  };
+
+  const handleResetDemoWorkspace = () => {
+    setConfirmState({
+      title: 'Reset Judge Demo Workspace?',
+      message: 'This restores the pre-seeded Dental Clinic and Cafe showcase projects for the Judge Demo user.',
+      confirmLabel: 'Reset Demo Data',
+      tone: 'warning',
+      onConfirm: async () => {
+        setConfirmState(null);
+        await resetDemoWorkspace();
+        setActiveProject(null);
+        setProjectVersions([]);
+        await refreshProjectsList();
+        showNotice('Judge Demo workspace reset to clean showcase state.');
+      },
+    });
+  };
+
+  const requireAuthThen = (message, callback) => {
+    if (user) {
+      callback(user);
+      return;
+    }
+    pendingActionRef.current = callback;
+    setAuthContextMessage(message);
+    setAuthModalOpen(true);
+  };
+
+  const handleSelectView = (nextView) => {
+    if (nextView === 'workspace') {
+      setViewMode('workspace');
+      return;
+    }
+    if (nextView === 'projects') {
+      requireAuthThen('Sign in or click Try Judge Demo to open your saved PostgreSQL projects.', () => {
+        setViewMode('projects');
+        refreshProjectsList();
+      });
+      return;
+    }
+    if (nextView === 'reviews') {
+      requireAuthThen('Sign in or click Try Judge Demo to inspect client approvals and comments.', () => {
+        setViewMode('reviews');
+        refreshReviewDashboard();
+      });
+    }
+  };
+
+  const handleOpenProject = async (projectId) => {
+    try {
+      const detail = await getProjectDetail(projectId);
+      applyProjectDetail(detail);
+      showNotice(`Loaded ${detail.project.title} (v${detail.project.currentVersionNumber}).`);
+    } catch (err) {
+      setApiError(err.message || 'Could not open saved project.');
+    }
+  };
+
+  const handleSaveProjectTrigger = () => {
+    if (!analysis) return;
+    requireAuthThen(
+      'Sign in or use Try Judge Demo to persist this analysis in PostgreSQL — your unsaved edits remain ready.',
+      () => setSaveModalOpen(true)
+    );
+  };
+
+  const handleSaveProjectSubmit = async ({ title, clientName, description, projectType: pt, changeSummary }) => {
+    const payload = serializeWorkspaceToVersionPayload(analysis, editedBriefFields, staleBriefFields);
+    if (activeProject) {
+      const detail = await saveProjectVersion(activeProject.id, { payload, changeSummary });
+      applyProjectDetail(detail);
+      await refreshProjectsList();
+      if (detail.duplicateSkipped) {
+        showNotice(`No workspace changes detected — kept current version v${detail.project.currentVersionNumber} (duplicate version skipped).`);
+      } else {
+        showNotice(`Saved immutable version v${detail.project.currentVersionNumber}.`);
+      }
+      return;
+    }
+
+    const detail = await createProject({
+      title,
+      clientName,
+      description,
+      projectType: pt,
+      initialPayload: payload,
+      changeSummary,
+    });
+    applyProjectDetail(detail);
+    await refreshProjectsList();
+    showNotice(`Saved new project "${detail.project.title}" as v1.`);
+  };
+
+  const handleSelectVersion = async (projectId, versionNumber) => {
+    const verDetail = await getProjectVersion(projectId, versionNumber);
+    const hydrated = hydrateWorkspaceFromVersion(verDetail);
+    if (!hydrated) return;
+    const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(hydrated.analysis);
+    setOriginalAnalysis(snapshot);
+    setAnalysis({ ...currentAnalysis, ...hydrated.analysis });
+    setEditedBriefFields(hydrated.editedBriefFields);
+    setStaleBriefFields(hydrated.staleBriefFields);
+    setRawText(verDetail.rawClientRequest || '');
+    setVersionsOpen(false);
+    setViewMode('workspace');
+    showNotice(`Viewing snapshot v${versionNumber} (${verDetail.changeSummary}). Save edits to create a new version.`);
+  };
+
+  const handleRestoreVersion = async (projectId, versionNumber) => {
+    const detail = await restoreProjectVersion(projectId, versionNumber);
+    applyProjectDetail(detail);
+    await refreshProjectsList();
+    setVersionsOpen(false);
+    showNotice(`Restored v${versionNumber} cleanly as new version v${detail.project.currentVersionNumber}.`);
+  };
+
+  const handleUpdateProjectMeta = async (projectId, meta) => {
+    const updated = await updateProjectMeta(projectId, meta);
+    await refreshProjectsList();
+    if (activeProject?.id === projectId) {
+      setActiveProject(updated);
+    }
+    showNotice(`Updated project metadata for "${updated.title}".`);
+  };
+
+  const handleDeleteProject = (project) => {
+    setConfirmState({
+      title: `Delete "${project.title}"?`,
+      message: 'This permanently deletes the project, all immutable versions, client review links, and export mappings.',
+      confirmLabel: 'Delete Project',
+      tone: 'danger',
+      onConfirm: async () => {
+        setConfirmState(null);
+        await deleteProject(project.id);
+        if (activeProject?.id === project.id) {
+          setActiveProject(null);
+          setProjectVersions([]);
+        }
+        await refreshProjectsList();
+        showNotice(`Deleted "${project.title}".`);
+      },
+    });
+  };
+
+  const handleOpenExport = (tab = 'documents') => {
+    requireAuthThen(
+      'Sign in or use Try Judge Demo to export PDF/DOCX files or configure Jira/Linear integrations.',
+      () => setExportModalState({ open: true, tab })
+    );
+  };
 
   const synchroniseState = (nextRequirements, nextQuestions, nextDeliverables, baseEditedFields = editedBriefFields) => {
     if (!analysis) return;
@@ -151,13 +517,14 @@ export default function App() {
 
     setOriginalAnalysis(null);
     setAnalysis(null);
+    setActiveProject(null);
+    setProjectVersions([]);
     setEditedBriefFields({});
     setStaleBriefFields({});
     setSelectedItem(null);
     setActiveSection('overview');
     setIsLoading(true);
     try {
-      // Pass rawText verbatim without trimming or modifying offsets.
       const result = await analyzeRequest({ rawText, projectType });
       const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(result);
       setOriginalAnalysis(snapshot);
@@ -196,6 +563,8 @@ export default function App() {
   const performReset = () => {
     setOriginalAnalysis(null);
     setAnalysis(null);
+    setActiveProject(null);
+    setProjectVersions([]);
     setEditedBriefFields({});
     setStaleBriefFields({});
     setSelectedItem(null);
@@ -205,6 +574,7 @@ export default function App() {
     setProjectType('AUTO_DETECT');
     setValidationError('');
     setApiError('');
+    setViewMode('workspace');
     if (typeof document !== 'undefined') {
       document.getElementById('client-request-textarea')?.focus();
     }
@@ -214,7 +584,7 @@ export default function App() {
     if (analysis || rawText.trim()) {
       setConfirmState({
         title: 'Start a new analysis?',
-        message: 'This clears the current client request, extracted findings, and any unsaved Project Brief edits.',
+        message: 'This clears the active editor state. Saved PostgreSQL versions remain safe in My Projects.',
         confirmLabel: 'Start new analysis',
         tone: 'danger',
         onConfirm: () => {
@@ -303,7 +673,6 @@ export default function App() {
     const nextRequirements = analysis.requirements.map((item, i) => {
       if (i !== index) return item;
       const reclassified = newClassification !== (item.originalClassification || item.classification);
-      // Preserve authoritative Source Integrity Gate metadata and original classification immutably.
       return {
         ...item,
         originalClassification: item.originalClassification || item.classification,
@@ -473,9 +842,16 @@ export default function App() {
     synchroniseState(analysis.requirements, analysis.clarificationQuestions, nextDeliverables);
   };
 
+  const publicReviewToken = extractReviewToken(pathname);
+  if (publicReviewToken) {
+    return <PublicReviewPage token={publicReviewToken} onGoHome={() => navigatePath('/')} />;
+  }
+
   return (
     <div className="min-h-screen bg-[#F7F8FC] text-[#202939] lg:flex">
       <Sidebar
+        viewMode={viewMode}
+        onSelectView={handleSelectView}
         hasAnalysis={Boolean(analysis)}
         activeSection={activeSection}
         counts={counts}
@@ -486,156 +862,301 @@ export default function App() {
         onNewAnalysis={handleReset}
         isMobileOpen={isMobileNavOpen}
         onCloseMobile={() => setIsMobileNavOpen(false)}
+        projectCount={projects.length}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
         <WorkspaceHeader
+          viewMode={viewMode}
           analysis={analysis}
+          activeProject={activeProject}
+          user={user}
+          demoEnabled={Boolean(demoConfig?.enabled)}
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
           onOpenInspector={() => setIsInspectorOpen(true)}
           onReset={handleReset}
+          onSaveProject={handleSaveProjectTrigger}
+          onOpenVersions={() => setVersionsOpen(true)}
+          onOpenShareReview={() => setReviewsModalOpen(true)}
+          onOpenExportIntegrations={(tab) => handleOpenExport(tab)}
+          onOpenAuth={() => {
+            setAuthContextMessage('');
+            setAuthModalOpen(true);
+          }}
+          onQuickDemo={handleDemoLogin}
+          onLogout={handleLogout}
         />
 
         <div className="flex min-w-0 flex-1">
           <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-5 lg:p-6">
-            <RequestForm
-              rawText={rawText}
-              onRawTextChange={(val) => {
-                setRawText(val);
-                if (validationError) setValidationError('');
-              }}
-              projectType={projectType}
-              onProjectTypeChange={setProjectType}
-              onSubmit={handleSubmit}
-              onClear={handleClear}
-              onLoadSample={handleLoadSample}
-              isLoading={isLoading}
-              validationError={validationError}
-              apiError={apiError}
-            />
-
-            {!analysis && !isLoading && (
-              <section
-                aria-label="How BriefReady works"
-                className="grid grid-cols-1 divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white shadow-2xs md:grid-cols-3 md:divide-x md:divide-y-0"
+            {workspaceNotice && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900"
               >
-                <div className="p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">1. Capture Input</p>
-                  <p className="mt-1 text-sm font-semibold text-[#202939]">Preserve verbatim client text</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                    Keep the client&apos;s exact wording untouched so every confirmed or unclear finding maps back to real
-                    source positions.
-                  </p>
-                </div>
-                <div className="p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">2. Verify Evidence</p>
-                  <p className="mt-1 text-sm font-semibold text-[#202939]">Deterministic Source Integrity Gate</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                    Separates Confirmed, Unclear, and Missing requirements, checks exact quotations, and flags context
-                    gaps.
-                  </p>
-                </div>
-                <div className="p-4">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">3. Review &amp; Export</p>
-                  <p className="mt-1 text-sm font-semibold text-[#202939]">Inspect properties, brief &amp; deliverables</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                    Refine prioritised questions, edit the 15-section brief, manage deliverables, and copy outputs cleanly.
-                  </p>
-                </div>
-              </section>
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                <span>{workspaceNotice}</span>
+              </div>
             )}
 
-            {analysis && (
-              <div className="space-y-5" aria-live="polite">
-                <div className="rounded-lg border border-amber-200 bg-[#FFF2D6]/65 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
-                  <div className="flex items-start gap-2">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-                    <p>
-                      {analysis.humanReviewNotice ||
-                        'Human review required: Review and edit all extracted findings, classifications, and brief fields before sharing with a client.'}
-                    </p>
+            {viewMode === 'projects' && user ? (
+              <ProjectsDashboard
+                user={user}
+                projects={projects}
+                isLoading={projectsLoading}
+                onOpenProject={handleOpenProject}
+                onCreateNewAnalysis={performReset}
+                onUpdateProjectMeta={handleUpdateProjectMeta}
+                onDeleteProject={handleDeleteProject}
+                onResetDemoWorkspace={user.demo ? handleResetDemoWorkspace : null}
+                onOpenReviewDashboard={() => handleSelectView('reviews')}
+              />
+            ) : viewMode === 'reviews' && user ? (
+              <ClientReviewDashboardView
+                dashboard={reviewDashboard}
+                isLoading={reviewDashboardLoading}
+                onRefresh={refreshReviewDashboard}
+                onOpenProject={handleOpenProject}
+                onGetReviewDetail={getDeveloperReviewDetail}
+                onAddDeveloperComment={addDeveloperReviewComment}
+                onRevokeReview={revokeClientReview}
+              />
+            ) : (
+              <>
+                {!user && demoConfig?.enabled && !analysis && (
+                  <div className="flex flex-col gap-3 rounded-xl border border-[#7776D8]/35 bg-[#F5F6FF] p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-2.5">
+                      <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#4F4EC0]" aria-hidden="true" />
+                      <div className="text-xs leading-relaxed text-[#202939]">
+                        <strong>Evaluating BriefReady?</strong> Analyze any request anonymously below, or launch the{' '}
+                        <strong>Judge Demo Sandbox</strong> to inspect saved multi-version projects, client approval links, PDF/DOCX exports, and Jira/Linear integrations.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleDemoLogin}
+                      className="shrink-0 rounded-lg bg-[#5B5AC7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0]"
+                    >
+                      Try Judge Demo
+                    </button>
                   </div>
-                </div>
+                )}
 
-                <CopyActionsBar analysis={analysis} />
-
-                <ExecutiveSummaryPanel
-                  analysis={analysis}
-                  counts={counts}
-                  highlightedSpan={highlightedSpan}
+                <RequestForm
+                  rawText={rawText}
+                  onRawTextChange={(val) => {
+                    setRawText(val);
+                    if (validationError) setValidationError('');
+                  }}
+                  projectType={projectType}
+                  onProjectTypeChange={setProjectType}
+                  onSubmit={handleSubmit}
+                  onClear={handleClear}
+                  onLoadSample={handleLoadSample}
+                  isLoading={isLoading}
+                  validationError={validationError}
+                  apiError={apiError}
                 />
 
-                <RequirementsSection
-                  requirements={analysis.requirements}
-                  counts={counts}
-                  selectedIndex={selectedItem?.type === 'requirement' ? selectedItem.index : null}
-                  onSelectRequirement={(idx) => handleSelectItem('requirement', idx)}
-                  onInspectRequirement={(idx) => handleSelectItem('requirement', idx, true)}
-                  onUpdateRequirement={handleUpdateRequirement}
-                  onReclassifyRequirement={handleReclassifyRequirement}
-                  onToggleEditReviewed={handleToggleEditReviewed}
-                  onRemoveRequirement={handleRemoveRequirement}
-                />
+                {!analysis && !isLoading && (
+                  <section
+                    aria-label="How BriefReady works"
+                    className="grid grid-cols-1 divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white shadow-2xs md:grid-cols-3 md:divide-x md:divide-y-0"
+                  >
+                    <div className="p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">1. Capture Input</p>
+                      <p className="mt-1 text-sm font-semibold text-[#202939]">Preserve verbatim client text</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
+                        Keep the client&apos;s exact wording untouched so every confirmed or unclear finding maps back to
+                        real source positions.
+                      </p>
+                    </div>
+                    <div className="p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">2. Verify &amp; Save</p>
+                      <p className="mt-1 text-sm font-semibold text-[#202939]">Source Integrity Gate &amp; Versions</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
+                        Verify quotes deterministically, save immutable PostgreSQL project versions, and collect client sign-off via private review links.
+                      </p>
+                    </div>
+                    <div className="p-4">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">3. Review &amp; Export</p>
+                      <p className="mt-1 text-sm font-semibold text-[#202939]">PDF, DOCX, Jira &amp; Linear handoff</p>
+                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
+                        Download client-ready PDF/DOCX specs, push confirmed requirements to Jira or Linear, or copy Markdown cleanly.
+                      </p>
+                    </div>
+                  </section>
+                )}
 
-                <GapsAndQuestionsSection
-                  vagueExpressions={analysis.vagueExpressions}
-                  missingChecklist={analysis.missingInformationChecklist}
-                  clarificationQuestions={analysis.clarificationQuestions}
-                  selectedQuestionIndex={selectedItem?.type === 'question' ? selectedItem.index : null}
-                  onSelectQuestion={(idx) => handleSelectItem('question', idx)}
-                  onInspectQuestion={(idx) => handleSelectItem('question', idx, true)}
-                  onUpdateQuestion={handleUpdateQuestion}
-                  onRemoveQuestion={handleRemoveQuestion}
-                />
+                {analysis && (
+                  <div className="space-y-5" aria-live="polite">
+                    <div className="rounded-lg border border-amber-200 bg-[#FFF2D6]/65 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
+                      <div className="flex items-start gap-2">
+                        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                        <p>
+                          {analysis.humanReviewNotice ||
+                            'Human review required: Review and edit all extracted findings, classifications, and brief fields before sharing with a client.'}
+                        </p>
+                      </div>
+                    </div>
 
-                <DeliverablesSection
-                  deliverables={analysis.deliverablesChecklist}
-                  selectedIndex={selectedItem?.type === 'deliverable' ? selectedItem.index : null}
-                  onSelectDeliverable={(idx) => handleSelectItem('deliverable', idx)}
-                  onInspectDeliverable={(idx) => handleSelectItem('deliverable', idx, true)}
-                  onToggleDeliverable={handleToggleDeliverable}
-                  onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
-                  onUpdateDeliverable={handleUpdateDeliverable}
-                  onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
-                  onAddDeliverable={handleAddDeliverable}
-                  onRemoveDeliverable={handleRemoveDeliverable}
-                />
+                    <CopyActionsBar
+                      analysis={analysis}
+                      onOpenExport={(tab) => handleOpenExport(tab)}
+                    />
 
-                <EditableBriefSection
-                  brief={analysis.brief}
-                  resolvedProjectType={analysis.resolvedProjectType}
-                  editedFields={editedBriefFields}
-                  staleFields={staleBriefFields}
-                  onUpdateBrief={handleUpdateBrief}
-                  onSyncField={handleSyncBriefField}
-                  onSyncAllStale={handleSyncAllStaleBriefFields}
-                />
-              </div>
+                    <ExecutiveSummaryPanel
+                      analysis={analysis}
+                      counts={counts}
+                      highlightedSpan={highlightedSpan}
+                    />
+
+                    <RequirementsSection
+                      requirements={analysis.requirements}
+                      counts={counts}
+                      selectedIndex={selectedItem?.type === 'requirement' ? selectedItem.index : null}
+                      onSelectRequirement={(idx) => handleSelectItem('requirement', idx)}
+                      onInspectRequirement={(idx) => handleSelectItem('requirement', idx, true)}
+                      onUpdateRequirement={handleUpdateRequirement}
+                      onReclassifyRequirement={handleReclassifyRequirement}
+                      onToggleEditReviewed={handleToggleEditReviewed}
+                      onRemoveRequirement={handleRemoveRequirement}
+                    />
+
+                    <GapsAndQuestionsSection
+                      vagueExpressions={analysis.vagueExpressions}
+                      missingChecklist={analysis.missingInformationChecklist}
+                      clarificationQuestions={analysis.clarificationQuestions}
+                      selectedQuestionIndex={selectedItem?.type === 'question' ? selectedItem.index : null}
+                      onSelectQuestion={(idx) => handleSelectItem('question', idx)}
+                      onInspectQuestion={(idx) => handleSelectItem('question', idx, true)}
+                      onUpdateQuestion={handleUpdateQuestion}
+                      onRemoveQuestion={handleRemoveQuestion}
+                    />
+
+                    <DeliverablesSection
+                      deliverables={analysis.deliverablesChecklist}
+                      selectedIndex={selectedItem?.type === 'deliverable' ? selectedItem.index : null}
+                      onSelectDeliverable={(idx) => handleSelectItem('deliverable', idx)}
+                      onInspectDeliverable={(idx) => handleSelectItem('deliverable', idx, true)}
+                      onToggleDeliverable={handleToggleDeliverable}
+                      onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
+                      onUpdateDeliverable={handleUpdateDeliverable}
+                      onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
+                      onAddDeliverable={handleAddDeliverable}
+                      onRemoveDeliverable={handleRemoveDeliverable}
+                    />
+
+                    <EditableBriefSection
+                      brief={analysis.brief}
+                      resolvedProjectType={analysis.resolvedProjectType}
+                      editedFields={editedBriefFields}
+                      staleFields={staleBriefFields}
+                      onUpdateBrief={handleUpdateBrief}
+                      onSyncField={handleSyncBriefField}
+                      onSyncAllStale={handleSyncAllStaleBriefFields}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </main>
 
-          <PropertiesPanel
-            analysis={analysis}
-            counts={counts}
-            selectedItem={selectedItem}
-            onClearSelection={() => setSelectedItem(null)}
-            onSelectQuestion={(idx) => handleSelectItem('question', idx)}
-            onUpdateRequirement={handleUpdateRequirement}
-            onReclassifyRequirement={handleReclassifyRequirement}
-            onToggleEditReviewed={handleToggleEditReviewed}
-            onRemoveRequirement={handleRemoveRequirement}
-            onUpdateQuestion={handleUpdateQuestion}
-            onRemoveQuestion={handleRemoveQuestion}
-            onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
-            onUpdateDeliverable={handleUpdateDeliverable}
-            onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
-            onToggleDeliverable={handleToggleDeliverable}
-            onRemoveDeliverable={handleRemoveDeliverable}
-            isDrawerOpen={isInspectorOpen}
-            onCloseDrawer={() => setIsInspectorOpen(false)}
-          />
+          {viewMode === 'workspace' && (
+            <PropertiesPanel
+              analysis={analysis}
+              counts={counts}
+              selectedItem={selectedItem}
+              onClearSelection={() => setSelectedItem(null)}
+              onSelectQuestion={(idx) => handleSelectItem('question', idx)}
+              onUpdateRequirement={handleUpdateRequirement}
+              onReclassifyRequirement={handleReclassifyRequirement}
+              onToggleEditReviewed={handleToggleEditReviewed}
+              onRemoveRequirement={handleRemoveRequirement}
+              onUpdateQuestion={handleUpdateQuestion}
+              onRemoveQuestion={handleRemoveQuestion}
+              onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
+              onUpdateDeliverable={handleUpdateDeliverable}
+              onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
+              onToggleDeliverable={handleToggleDeliverable}
+              onRemoveDeliverable={handleRemoveDeliverable}
+              isDrawerOpen={isInspectorOpen}
+              onCloseDrawer={() => setIsInspectorOpen(false)}
+            />
+          )}
         </div>
       </div>
+
+      {authModalOpen && (
+        <AuthModal
+          open={authModalOpen}
+          onClose={() => {
+            setAuthModalOpen(false);
+            pendingActionRef.current = null;
+          }}
+          demoConfig={demoConfig}
+          onLogin={handleLogin}
+          onRegister={handleRegister}
+          onDemoLogin={handleDemoLogin}
+          contextMessage={authContextMessage}
+        />
+      )}
+
+      {saveModalOpen && (
+        <SaveProjectModal
+          open={saveModalOpen}
+          onClose={() => setSaveModalOpen(false)}
+          isExistingProject={Boolean(activeProject)}
+          defaultTitle={
+            analysis?.resolvedProjectType
+              ? `${analysis.resolvedProjectType} Brief`
+              : 'BriefReady Project'
+          }
+          defaultProjectType={analysis?.requestedProjectType || projectType}
+          onSubmit={handleSaveProjectSubmit}
+        />
+      )}
+
+      {versionsOpen && (
+        <VersionHistoryDrawer
+          open={versionsOpen}
+          onClose={() => setVersionsOpen(false)}
+          project={activeProject}
+          versions={projectVersions}
+          currentVersionNumber={activeProject?.currentVersionNumber}
+          onSelectVersion={handleSelectVersion}
+          onRestoreVersion={handleRestoreVersion}
+          onCompareVersions={compareProjectVersions}
+        />
+      )}
+
+      {reviewsModalOpen && (
+        <ClientReviewManagerModal
+          open={reviewsModalOpen}
+          onClose={() => setReviewsModalOpen(false)}
+          project={activeProject}
+          reviews={projectReviews}
+          onRefreshReviews={refreshProjectReviews}
+          onCreateReview={createProjectReview}
+          onRevokeReview={revokeClientReview}
+          onGetReviewDetail={getDeveloperReviewDetail}
+          onAddDeveloperComment={addDeveloperReviewComment}
+        />
+      )}
+
+      {exportModalState.open && (
+        <ExportAndIntegrationsModal
+          open={exportModalState.open}
+          initialTab={exportModalState.tab}
+          onClose={() => setExportModalState({ open: false, tab: 'documents' })}
+          project={activeProject}
+          analysis={analysis}
+          onRequireSaveProject={() => {
+            setExportModalState({ open: false, tab: 'documents' });
+            handleSaveProjectTrigger();
+          }}
+        />
+      )}
 
       <ConfirmDialog
         open={Boolean(confirmState)}
