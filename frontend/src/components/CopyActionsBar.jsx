@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, FileDown, PlugZap } from 'lucide-react';
+import { Check, ChevronDown, Copy } from 'lucide-react';
 import { copyTextToClipboard } from '../utils/clipboard';
 import {
   formatClarificationQuestionsMarkdown,
@@ -9,7 +9,7 @@ import {
   formatRequirementsMarkdown,
 } from '../utils/formatters';
 
-export default function CopyActionsBar({ analysis, onOpenExport }) {
+export default function CopyActionsBar({ analysis }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [copyError, setCopyError] = useState('');
 
@@ -55,72 +55,43 @@ export default function CopyActionsBar({ analysis, onOpenExport }) {
   ];
 
   return (
-    <div className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-3 shadow-2xs space-y-2.5">
+    <div className="space-y-2.5 rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] px-4 py-3">
       <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
-          Export Markdown
-        </span>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-mono text-[11px] uppercase tracking-wider text-[#555555]">Quick actions</span>
+        <details className="relative">
+          <summary className="inline-flex cursor-pointer list-none items-center gap-2 rounded-md border border-[#E1E3E1] bg-white px-3 py-2 text-xs font-medium text-[#333333] hover:bg-[#F4F4F2]"><Copy className="h-3.5 w-3.5" aria-hidden="true" />Copy<ChevronDown className="h-3.5 w-3.5" aria-hidden="true" /></summary>
+          <div className="absolute right-0 top-full z-20 mt-1 grid min-w-52 gap-1 rounded-lg border border-[#E1E3E1] bg-white p-1.5 shadow-lg">
           {actions.map((action) => {
             const isCopied = copiedKey === action.key;
-            const isPrimary = action.key === 'full';
             return (
               <button
                 key={action.key}
                 type="button"
                 onClick={() => handleCopy(action.key, action.getText())}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium transition ${
+                className={`inline-flex items-center gap-2 rounded-md px-3 py-2 text-left text-xs transition ${
                   isCopied
-                    ? 'border-emerald-200 bg-[#DFF4E8] text-emerald-900'
-                    : isPrimary
-                      ? 'border-[#5B5AC7] bg-[#5B5AC7] text-white hover:bg-[#4F4EC0]'
-                      : 'border-[#E5E7EB] bg-white text-[#202939] hover:bg-[#F7F8FC]'
+                    ? 'bg-[#F1F3F1] font-medium text-[#111111]'
+                    : 'text-[#333333] hover:bg-[#F4F4F2]'
                 }`}
               >
                 {isCopied ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
-                    Copied!
-                  </>
+                  <Check className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 ) : (
-                  <>
-                    <Copy className="h-3 w-3" aria-hidden="true" />
-                    {action.label}
-                  </>
+                  <Copy className="h-3.5 w-3.5 shrink-0 text-[#555555]" strokeWidth={1.75} aria-hidden="true" />
                 )}
+                <span>{isCopied ? 'Copied!' : action.label}</span>
               </button>
             );
           })}
-        </div>
+          </div>
+        </details>
       </div>
 
-      {onOpenExport && (
-        <div className="flex flex-col gap-2 border-t border-[#F0F1F5] pt-2.5 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-[#596579]">
-            Handoff &amp; Trackers
-          </span>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onOpenExport('documents')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#EFEFFB]"
-            >
-              <FileDown className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
-              Export PDF / DOCX
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenExport('integrations')}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[#E5E7EB] bg-[#F7F8FC] px-2.5 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#EFEFFB]"
-            >
-              <PlugZap className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
-              Push to Jira / Linear
-            </button>
-          </div>
-        </div>
+      {copyError && (
+        <p role="alert" className="text-xs font-medium text-[#111111]">
+          {copyError}
+        </p>
       )}
-
-      {copyError && <p className="mt-2 text-xs text-rose-600">{copyError}</p>}
     </div>
   );
 }

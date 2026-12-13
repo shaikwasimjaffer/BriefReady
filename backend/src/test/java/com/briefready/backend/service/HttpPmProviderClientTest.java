@@ -32,6 +32,24 @@ class HttpPmProviderClientTest {
         );
         assertEquals(HttpStatus.BAD_REQUEST, metadataEx.status());
 
+        AiAnalysisException rfc1918Ex = assertThrows(
+            AiAnalysisException.class,
+            () -> client.validateSafeSiteUrl("https://10.0.0.5")
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, rfc1918Ex.status());
+
+        AiAnalysisException ipv6LoopEx = assertThrows(
+            AiAnalysisException.class,
+            () -> client.validateSafeSiteUrl("https://[::1]:8443")
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, ipv6LoopEx.status());
+
+        AiAnalysisException ipv6UlaEx = assertThrows(
+            AiAnalysisException.class,
+            () -> client.validateSafeSiteUrl("https://[fd00::1]/rest")
+        );
+        assertEquals(HttpStatus.BAD_REQUEST, ipv6UlaEx.status());
+
         String normalized = client.validateSafeSiteUrl("https://team.atlassian.net///");
         assertTrue(normalized.equals("https://team.atlassian.net"));
     }

@@ -202,4 +202,47 @@ class SpringAiGeminiExtractorTest {
             SpringAiGeminiExtractor.parseSemanticCategory("target audience"));
         assertEquals(null, SpringAiGeminiExtractor.parseSemanticCategory("UNRECOGNIZED_MODEL_TAG"));
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void recoversFromBenignJsonQuirksAndRetriesOnceOnBrokenSyntax() {
+        ObjectProvider<ChatClient.Builder> provider = mock(ObjectProvider.class);
+        ChatClient.Builder builder = mock(ChatClient.Builder.class);
+        ChatClient client = mock(ChatClient.class);
+        ChatClient.ChatClientRequestSpec reqSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        ChatClient.CallResponseSpec callSpec = mock(ChatClient.CallResponseSpec.class);
+
+        when(provider.getIfAvailable()).thenReturn(builder);
+        when(builder.build()).thenReturn(client);
+        when(client.prompt()).thenReturn(reqSpec);
+        when(reqSpec.system(anyString())).thenReturn(reqSpec);
+        when(reqSpec.user(anyString())).thenReturn(reqSpec);
+        when(reqSpec.call()).thenReturn(callSpec);
+
+        SpringAiGeminiExtractor extractor = new SpringAiGeminiExtractor(provider, "dummy-key", 15);
+
+        // 1. Markdown fence + trailing comma + unquoted property -> recovered without extra API call
+        org.mockito.Mockito.doReturn(
+            "Here is the JSON:\n```json\n{executiveSummary:\"Clean summary\",requirements:[],vagueExpressions:[],candidateQuestions:[],}\n```"
+        ).when(callSpec).content();
+        var recovered = extractor.extract("Build a cafe portal.", ProjectType.AUTO_DETECT);
+        assertEquals("Clean summary", recovered.executiveSummary());
+
+        // 2. Broken syntax on attempt 1 -> single strict retry succeeds cleanly
+        org.mockito.Mockito.when(callSpec.content())
+            .thenReturn("{\"vagueExpressions\":[{word: broken}")
+            .thenReturn("{\"executiveSummary\":\"Recovered on retry\",\"requirements\":[],\"vagueExpressions\":[],\"candidateQuestions\":[]}");
+        var retried = extractor.extract("Build a cafe portal.", ProjectType.AUTO_DETECT);
+        assertEquals("Recovered on retry", retried.executiveSummary());
+
+        // 3. Transient 503 high-demand error maps cleanly to 503 SERVICE_UNAVAILABLE
+        org.mockito.Mockito.doThrow(new RuntimeException("503 This model is currently experiencing high demand"))
+            .when(callSpec).content();
+        var busyEx = org.junit.jupiter.api.Assertions.assertThrows(
+            com.briefready.backend.exception.AiAnalysisException.class,
+            () -> extractor.extract("Build a cafe portal.", ProjectType.AUTO_DETECT)
+        );
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, busyEx.status());
+        assertTrue(busyEx.getMessage().contains("preserved"));
+    }
 }

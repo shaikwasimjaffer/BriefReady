@@ -187,7 +187,7 @@ public class DocumentExportService {
             titleRun.setText("BriefReady Project Brief — " + nonBlank(project.getTitle(), "Project"));
             titleRun.setBold(true);
             titleRun.setFontSize(18);
-            titleRun.setColor("202939");
+            titleRun.setColor("111111");
 
             XWPFParagraph subPara = doc.createParagraph();
             XWPFRun subRun = subPara.createRun();
@@ -198,7 +198,7 @@ public class DocumentExportService {
                     + " | Saved: " + ISO_UTC.format(version.getCreatedAt())
             );
             subRun.setFontSize(10);
-            subRun.setColor("475467");
+            subRun.setColor("555555");
 
             addDocxHeading(doc, "1. Executive Summary");
             addDocxBody(doc, nonBlank(payload.executiveSummary(), "To be confirmed."));
@@ -292,7 +292,7 @@ public class DocumentExportService {
         run.setText(text);
         run.setBold(true);
         run.setFontSize(13);
-        run.setColor("4F4EC0");
+        run.setColor("111111");
     }
 
     private void addDocxSubheading(XWPFDocument doc, String text) {
@@ -303,7 +303,7 @@ public class DocumentExportService {
         run.setText(text);
         run.setBold(true);
         run.setFontSize(11);
-        run.setColor("202939");
+        run.setColor("222222");
     }
 
     private void addDocxBody(XWPFDocument doc, String text) {
@@ -363,6 +363,11 @@ public class DocumentExportService {
             .replace("\u2192", "->")
             .replace("\u2265", ">=")
             .replace("\u2264", "<=")
+            .replace("\u20B9", "INR ")
+            .replace("\u20AC", "EUR ")
+            .replace("\u00A3", "GBP ")
+            .replace("\u00A0", " ")
+            .replace("\u00AD", "")
             .replace("\r\n", "\n")
             .replace('\r', '\n');
         StringBuilder sb = new StringBuilder(normalized.length());
@@ -370,9 +375,9 @@ public class DocumentExportService {
             char c = normalized.charAt(i);
             if (c == '\n' || c == '\t' || (c >= 32 && c <= 126)) {
                 sb.append(c == '\t' ? ' ' : c);
-            } else if (c >= 160 && c <= 255) {
+            } else if (c >= 161 && c <= 255) {
                 sb.append(c);
-            } else {
+            } else if (!Character.isLowSurrogate(c)) {
                 sb.append(' ');
             }
         }
@@ -412,7 +417,7 @@ public class DocumentExportService {
 
         void drawTitleBanner(String title, String subtitle) throws IOException {
             ensureSpace(58f);
-            stream.setNonStrokingColor(new Color(91, 90, 199));
+            stream.setNonStrokingColor(new Color(17, 17, 17));
             stream.addRect(MARGIN, y - 44f, CONTENT_WIDTH, 44f);
             stream.fill();
 
@@ -424,13 +429,13 @@ public class DocumentExportService {
             stream.endText();
 
             stream.beginText();
-            stream.setNonStrokingColor(new Color(236, 238, 255));
+            stream.setNonStrokingColor(new Color(232, 232, 230));
             stream.setFont(regular, 9.5f);
             stream.newLineAtOffset(MARGIN + 12f, y - 35f);
             stream.showText(truncateToWidth(subtitle, regular, 9.5f, CONTENT_WIDTH - 24f));
             stream.endText();
 
-            stream.setNonStrokingColor(new Color(32, 41, 57));
+            stream.setNonStrokingColor(new Color(17, 17, 17));
             y -= 60f;
         }
 
@@ -438,17 +443,17 @@ public class DocumentExportService {
             ensureSpace(26f);
             y -= 8f;
             stream.beginText();
-            stream.setNonStrokingColor(new Color(79, 78, 192));
+            stream.setNonStrokingColor(new Color(17, 17, 17));
             stream.setFont(bold, 11.5f);
             stream.newLineAtOffset(MARGIN, y);
             stream.showText(safePdf(text));
             stream.endText();
             y -= 6f;
-            stream.setStrokingColor(new Color(229, 231, 235));
+            stream.setStrokingColor(new Color(232, 232, 230));
             stream.moveTo(MARGIN, y);
             stream.lineTo(MARGIN + CONTENT_WIDTH, y);
             stream.stroke();
-            stream.setNonStrokingColor(new Color(32, 41, 57));
+            stream.setNonStrokingColor(new Color(17, 17, 17));
             y -= 13f;
         }
 
@@ -510,7 +515,7 @@ public class DocumentExportService {
                     true
                 )) {
                     footer.beginText();
-                    footer.setNonStrokingColor(new Color(100, 116, 139));
+                    footer.setNonStrokingColor(new Color(102, 102, 102));
                     footer.setFont(regular, 8.5f);
                     footer.newLineAtOffset(MARGIN, 24f);
                     footer.showText(
@@ -544,8 +549,17 @@ public class DocumentExportService {
                     if (font.getStringWidth(word) / 1000f * size <= maxWidth) {
                         current = new StringBuilder(word);
                     } else {
-                        lines.add(truncateToWidth(word, font, size, maxWidth));
-                        current = new StringBuilder();
+                        StringBuilder chunk = new StringBuilder();
+                        for (int i = 0; i < word.length(); i++) {
+                            char ch = word.charAt(i);
+                            String next = chunk.toString() + ch;
+                            if (font.getStringWidth(next) / 1000f * size > maxWidth && !chunk.isEmpty()) {
+                                lines.add(chunk.toString());
+                                chunk = new StringBuilder();
+                            }
+                            chunk.append(ch);
+                        }
+                        current = chunk;
                     }
                 }
             }

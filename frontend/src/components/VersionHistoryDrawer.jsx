@@ -55,21 +55,21 @@ export default function VersionHistoryDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[#202939]/35 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex justify-end bg-[#111111]/35"
       role="dialog"
       aria-modal="true"
       aria-labelledby="version-history-title"
     >
-      <div className="flex h-full w-full max-w-lg flex-col border-l border-[#E5E7EB] bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
-          <div className="flex items-center gap-2">
-            <History className="h-4 w-4 text-[#4F4EC0]" aria-hidden="true" />
+      <div className="flex h-full w-full max-w-xl flex-col border-l border-[#D2D2CF] bg-[#FFFFFF] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[#E8E8E6] px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <History className="h-4 w-4 text-[#111111]" strokeWidth={1.75} aria-hidden="true" />
             <div>
-              <h2 id="version-history-title" className="text-base font-semibold text-[#202939]">
+              <h2 id="version-history-title" className="text-sm font-medium text-[#111111]">
                 Version History — {project.title}
               </h2>
-              <p className="text-xs text-[#596579]">
-                Immutable snapshots preserved per save and restore
+              <p className="text-xs text-[#555555]">
+                Saved project versions stored in this browser
               </p>
             </div>
           </div>
@@ -77,25 +77,25 @@ export default function VersionHistoryDrawer({
             type="button"
             onClick={onClose}
             aria-label="Close version history drawer"
-            className="rounded-lg p-1.5 text-[#596579] hover:bg-[#F7F8FC] hover:text-[#202939]"
+            className="rounded p-1.5 text-[#666666] hover:bg-[#F4F4F2] hover:text-[#111111]"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
+        <div className="flex-1 space-y-6 overflow-y-auto p-5">
           {versions && versions.length >= 2 && (
-            <form onSubmit={handleCompare} className="rounded-xl border border-[#E5E7EB] bg-[#F7F8FC] p-4 space-y-3">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#202939]">
-                <GitCompare className="h-3.5 w-3.5 text-[#4F4EC0]" aria-hidden="true" />
+            <form onSubmit={handleCompare} className="space-y-3 rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] p-4">
+              <div className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-wider text-[#555555]">
+                <GitCompare className="h-3.5 w-3.5 text-[#111111]" strokeWidth={1.75} aria-hidden="true" />
                 Compare Two Versions
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <select
                   value={leftVer}
                   onChange={(e) => setLeftVer(e.target.value)}
                   aria-label="Base version to compare"
-                  className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-[#202939]"
+                  className="rounded border border-[#E8E8E6] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#111111]"
                 >
                   <option value="">Base version...</option>
                   {versions.map((v) => (
@@ -108,7 +108,7 @@ export default function VersionHistoryDrawer({
                   value={rightVer}
                   onChange={(e) => setRightVer(e.target.value)}
                   aria-label="Target version to compare"
-                  className="rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-xs text-[#202939]"
+                  className="rounded border border-[#E8E8E6] bg-[#FFFFFF] px-2.5 py-1.5 text-xs text-[#111111]"
                 >
                   <option value="">Target version...</option>
                   {versions.map((v) => (
@@ -121,38 +121,50 @@ export default function VersionHistoryDrawer({
               <button
                 type="submit"
                 disabled={comparing}
-                className="w-full rounded-lg bg-[#5B5AC7] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#4F4EC0]"
+                className="w-full rounded bg-[#111111] px-3 py-1.5 text-xs font-medium text-[#FFFFFF] transition hover:bg-[#292929]"
               >
                 {comparing ? 'Comparing...' : 'Compare Versions'}
               </button>
 
               {diffResult && (
-                <div className="space-y-2 rounded-lg border border-[#E5E7EB] bg-white p-3 text-xs">
-                  <p className="font-semibold text-[#202939]">
-                    Diff: v{diffResult.leftVersion.versionNumber} → v{diffResult.rightVersion.versionNumber}
+                <div className="space-y-2.5 rounded border border-[#E8E8E6] bg-[#FFFFFF] p-3 text-xs">
+                  <p className="font-mono font-medium text-[#111111]">
+                    Diff: v{diffResult.leftVersion.versionNumber} &rarr; v{diffResult.rightVersion.versionNumber}
                   </p>
-                  <p className="text-[#475467]">
+                  <div className="grid grid-cols-1 gap-3 border-t border-[#E8E8E6] pt-2.5 md:grid-cols-2">
+                    <div>
+                      <p className="font-mono text-[10px] uppercase text-[#666666]">
+                        Base (v{diffResult.leftVersion.versionNumber})
+                      </p>
+                      <p className="mt-0.5 text-[#555555]">
+                        {diffResult.removedRequirements.length > 0
+                          ? `- Removed: ${diffResult.removedRequirements.join('; ')}`
+                          : 'No removed requirements.'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-mono text-[10px] uppercase text-[#666666]">
+                        Target (v{diffResult.rightVersion.versionNumber})
+                      </p>
+                      <p className="mt-0.5 text-[#111111]">
+                        {diffResult.addedRequirements.length > 0
+                          ? `+ Added: ${diffResult.addedRequirements.join('; ')}`
+                          : 'No added requirements.'}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="text-[#555555]">
                     Changed brief sections:{' '}
                     {diffResult.changedBriefFields.length > 0
                       ? diffResult.changedBriefFields.join(', ')
                       : 'None'}
                   </p>
-                  {diffResult.addedRequirements.length > 0 && (
-                    <p className="text-emerald-800">
-                      + Added requirements: {diffResult.addedRequirements.join('; ')}
-                    </p>
-                  )}
-                  {diffResult.removedRequirements.length > 0 && (
-                    <p className="text-rose-800">
-                      - Removed requirements: {diffResult.removedRequirements.join('; ')}
-                    </p>
-                  )}
                   {diffResult.changedClassifications.length > 0 && (
-                    <p className="text-amber-800">
+                    <p className="text-[#111111]">
                       Classifications changed: {diffResult.changedClassifications.join('; ')}
                     </p>
                   )}
-                  <p className="text-[#596579]">
+                  <p className="font-mono text-[11px] text-[#666666]">
                     Deliverables delta: {diffResult.deliverableCountDelta >= 0 ? '+' : ''}
                     {diffResult.deliverableCountDelta} | Questions delta:{' '}
                     {diffResult.questionCountDelta >= 0 ? '+' : ''}
@@ -164,43 +176,45 @@ export default function VersionHistoryDrawer({
           )}
 
           {error && (
-            <p className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">{error}</p>
+            <p className="rounded border border-[#D2D2CF] bg-[#F4F4F2] px-3 py-2 text-xs text-[#111111]">{error}</p>
           )}
 
-          <div className="space-y-3">
+          <div className="relative space-y-3 border-l border-[#E8E8E6] pl-4">
             {(versions || []).map((v) => {
               const isCurrent = v.versionNumber === currentVersionNumber;
               return (
                 <div
                   key={v.id}
-                  className={`rounded-xl border p-4 ${
-                    isCurrent ? 'border-[#5B5AC7] bg-[#F5F6FF]/60' : 'border-[#E5E7EB] bg-white'
+                  className={`relative rounded-lg border p-3.5 ${
+                    isCurrent ? 'border-[#111111] bg-[#FAFAFA]' : 'border-[#E8E8E6] bg-[#FFFFFF]'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="rounded-md bg-[#202939] px-2 py-0.5 text-xs font-semibold text-white">
-                          v{v.versionNumber}
-                        </span>
-                        {isCurrent && (
-                          <span className="rounded-md bg-[#F0F0FF] px-2 py-0.5 text-[11px] font-semibold text-[#4F4EC0]">
-                            Current Version
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1.5 text-sm font-semibold text-[#202939]">{v.changeSummary}</p>
-                      <p className="mt-0.5 text-[11px] text-[#596579]">
-                        {formatUtcTimestamp(v.createdAt)} • Hash {v.contentHash?.slice(0, 10)}
-                      </p>
-                    </div>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute -left-[21px] top-4 h-2.5 w-2.5 rounded-full border ${
+                      isCurrent ? 'border-[#111111] bg-[#111111]' : 'border-[#D2D2CF] bg-[#FFFFFF]'
+                    }`}
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="rounded bg-[#111111] px-2 py-0.5 font-mono text-[11px] font-medium text-[#FFFFFF]">
+                      v{v.versionNumber}
+                    </span>
+                    {isCurrent && (
+                      <span className="rounded border border-[#D2D2CF] bg-[#FFFFFF] px-2 py-0.5 font-mono text-[10px] font-medium text-[#111111]">
+                        Current Version
+                      </span>
+                    )}
+                    <span className="font-mono text-[11px] text-[#666666]">
+                      {formatUtcTimestamp(v.createdAt)} &bull; {v.contentHash?.slice(0, 10)}
+                    </span>
                   </div>
+                  <p className="mt-1.5 text-sm font-medium text-[#111111]">{v.changeSummary}</p>
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => onSelectVersion(project.id, v.versionNumber)}
-                      className="rounded-md border border-[#E5E7EB] bg-white px-2.5 py-1 text-xs font-medium text-[#202939] hover:bg-[#F7F8FC]"
+                      className="rounded border border-[#E8E8E6] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#111111] hover:border-[#111111]"
                     >
                       Inspect in Workspace
                     </button>
@@ -209,9 +223,9 @@ export default function VersionHistoryDrawer({
                         type="button"
                         disabled={restoringVer === v.versionNumber}
                         onClick={() => handleRestore(v.versionNumber)}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#7776D8]/40 bg-[#F0F0FF] px-2.5 py-1 text-xs font-semibold text-[#4F4EC0] hover:bg-[#E7E7FF]"
+                        className="inline-flex items-center gap-1 rounded border border-[#111111] bg-[#FFFFFF] px-2.5 py-1 text-xs font-medium text-[#111111] transition hover:bg-[#111111] hover:text-[#FFFFFF]"
                       >
-                        <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                        <RotateCcw className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
                         {restoringVer === v.versionNumber ? 'Restoring...' : 'Restore as New Version'}
                       </button>
                     )}

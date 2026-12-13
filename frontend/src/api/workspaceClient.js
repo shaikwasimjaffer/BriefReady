@@ -38,12 +38,6 @@ export function loginAccount({ email, password }) {
   });
 }
 
-export function loginDemoAccount() {
-  return apiRequest('/api/auth/demo-login', {
-    method: 'POST',
-  });
-}
-
 export async function resetDemoWorkspace() {
   const res = await apiRequest('/api/auth/demo-reset', {
     method: 'POST',
@@ -107,10 +101,23 @@ export async function getProjectDetail(projectId) {
 }
 
 export async function updateProjectMeta(projectId, { title, clientName, description, status }) {
-  const updated = await apiRequest(`/api/projects/${projectId}`, {
-    method: 'PATCH',
-    body: { title, clientName, description, status },
-  });
+  let updated;
+  try {
+    updated = await apiRequest(`/api/projects/${projectId}`, {
+      method: 'PATCH',
+      body: { title, clientName, description, status },
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      await ensureProjectSynced(projectId);
+      updated = await apiRequest(`/api/projects/${projectId}`, {
+        method: 'PATCH',
+        body: { title, clientName, description, status },
+      });
+    } else {
+      throw err;
+    }
+  }
   await updateProjectMetaInIndexedDb(activeScopeKey, updated);
   return updated;
 }
@@ -171,9 +178,21 @@ export async function getProjectVersion(projectId, versionNumber) {
 }
 
 export async function restoreProjectVersion(projectId, versionNumber) {
-  const detail = await apiRequest(`/api/projects/${projectId}/versions/${versionNumber}/restore`, {
-    method: 'POST',
-  });
+  let detail;
+  try {
+    detail = await apiRequest(`/api/projects/${projectId}/versions/${versionNumber}/restore`, {
+      method: 'POST',
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      await ensureProjectSynced(projectId);
+      detail = await apiRequest(`/api/projects/${projectId}/versions/${versionNumber}/restore`, {
+        method: 'POST',
+      });
+    } else {
+      throw err;
+    }
+  }
   await saveProjectSnapshotToIndexedDb(activeScopeKey, detail);
   return detail;
 }

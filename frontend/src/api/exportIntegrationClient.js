@@ -1,11 +1,26 @@
 import { apiRequest } from './httpClient';
+import { ensureProjectSynced } from './workspaceClient';
+
+async function withProjectSyncRetry(projectId, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err?.status === 404 && projectId) {
+      await ensureProjectSynced(projectId);
+      return await fn();
+    }
+    throw err;
+  }
+}
 
 export async function downloadProjectDocument(projectId, format, versionNumber) {
   const versionQuery = versionNumber ? `?version=${encodeURIComponent(versionNumber)}` : '';
-  const response = await apiRequest(`/api/projects/${projectId}/export/${format}${versionQuery}`, {
-    method: 'GET',
-    rawResponse: true,
-  });
+  const response = await withProjectSyncRetry(projectId, () =>
+    apiRequest(`/api/projects/${projectId}/export/${format}${versionQuery}`, {
+      method: 'GET',
+      rawResponse: true,
+    })
+  );
   const blob = await response.blob();
   const disposition = response.headers.get('Content-Disposition') || '';
   const match = disposition.match(/filename\*?=([^;]+)/i);
@@ -40,12 +55,16 @@ export function listIntegrationTargets(connectionId) {
 }
 
 export function listProjectIssueMappings(projectId) {
-  return apiRequest(`/api/projects/${projectId}/integrations/mappings`, { method: 'GET' });
+  return withProjectSyncRetry(projectId, () =>
+    apiRequest(`/api/projects/${projectId}/integrations/mappings`, { method: 'GET' })
+  );
 }
 
 export function exportRequirementsToTracker(projectId, { connectionId, targetKey, projectVersionNumber, requirementKeys, issueType }) {
-  return apiRequest(`/api/projects/${projectId}/integrations/export`, {
-    method: 'POST',
-    body: { connectionId, targetKey, projectVersionNumber, requirementKeys, issueType },
-  });
+  return withProjectSyncRetry(projectId, () =>
+    apiRequest(`/api/projects/${projectId}/integrations/export`, {
+      method: 'POST',
+      body: { connectionId, targetKey, projectVersionNumber, requirementKeys, issueType },
+    })
+  );
 }

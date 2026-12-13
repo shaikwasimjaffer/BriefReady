@@ -322,11 +322,8 @@ public class InMemoryBriefReadyStore {
     }
 
     private void pruneStaleExpiredReviewsLocked() {
-        // Keep recently expired links briefly so clients receive an explicit 410 Gone/expired message,
-        // while bounding total memory by reaping reviews expired longer than 24h when near capacity.
-        if (reviews.size() < MAX_REVIEWS / 2) {
-            return;
-        }
+        // Keep recently expired links for 24h so clients receive an explicit 410 Gone/expired message,
+        // while always reaping reviews expired longer than 24h to prevent stale buildup.
         Instant cutoff = Instant.now().minus(24, ChronoUnit.HOURS);
         Set<UUID> staleIds = reviews.values().stream()
             .filter(r -> r.getExpiresAt() != null && r.getExpiresAt().isBefore(cutoff))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Info, Sparkles } from 'lucide-react';
+import { CheckCircle2, Info } from 'lucide-react';
 import {
   analyzeRequest,
   MAX_REQUEST_LENGTH,
@@ -24,7 +24,6 @@ import {
   hydrateWorkspaceFromVersion,
   listProjects,
   loginAccount,
-  loginDemoAccount,
   logoutAccount,
   registerAccount,
   resetDemoWorkspace,
@@ -38,7 +37,6 @@ import AuthModal from './components/AuthModal';
 import ClientReviewDashboardView from './components/ClientReviewDashboardView';
 import ClientReviewManagerModal from './components/ClientReviewManagerModal';
 import ConfirmDialog from './components/ConfirmDialog';
-import CopyActionsBar from './components/CopyActionsBar';
 import DeliverablesSection from './components/DeliverablesSection';
 import EditableBriefSection from './components/EditableBriefSection';
 import ExecutiveSummaryPanel from './components/ExecutiveSummaryPanel';
@@ -67,6 +65,28 @@ function extractReviewToken(pathname) {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+function writeTabProjectId(projectId) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (projectId) {
+      window.sessionStorage.setItem('briefready_active_project_id', projectId);
+    } else {
+      window.sessionStorage.removeItem('briefready_active_project_id');
+    }
+  } catch {
+    // Ignore private-mode sessionStorage restrictions
+  }
+}
+
+const ANALYSIS_TABS = [
+  ['overview', 'Overview'],
+  ['requirements', 'Requirements'],
+  ['questions', 'Open questions'],
+  ['deliverables', 'Deliverables'],
+  ['brief', 'Project brief'],
+  ['update', 'Add client update'],
+];
+
 export default function App() {
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -82,13 +102,11 @@ export default function App() {
   const [editedBriefFields, setEditedBriefFields] = useState({});
   const [staleBriefFields, setStaleBriefFields] = useState({});
 
-  const [activeSection, setActiveSection] = useState('overview');
+  const [analysisTab, setAnalysisTab] = useState('overview');
   const [selectedItem, setSelectedItem] = useState(null);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isInspectorOpen, setIsInspectorOpen] = useState(false);
   const [confirmState, setConfirmState] = useState(null);
-  const navLockUntilRef = useRef(0);
-
   // Round 3 Workspace, Auth, Collaboration & Export states
   const [user, setUser] = useState(null);
   const [demoConfig, setDemoConfig] = useState(null);
@@ -103,13 +121,23 @@ export default function App() {
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authContextMessage, setAuthContextMessage] = useState('');
+  const [showDemoCredentials, setShowDemoCredentials] = useState(false);
   const [saveModalOpen, setSaveModalOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [reviewsModalOpen, setReviewsModalOpen] = useState(false);
   const [exportModalState, setExportModalState] = useState({ open: false, tab: 'documents' });
   const [workspaceNotice, setWorkspaceNotice] = useState('');
+  const [isSavingProject, setIsSavingProject] = useState(false);
 
   const pendingActionRef = useRef(null);
+  const openProjectSeqRef = useRef(0);
+  const selectVersionSeqRef = useRef(0);
+  const actionBusyRef = useRef({
+    submit: false,
+    save: false,
+    logout: false,
+    restore: false,
+  });
 
   const navigatePath = useCallback((nextPath) => {
     if (typeof window !== 'undefined' && window.location.pathname !== nextPath) {
@@ -159,103 +187,7 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const initSession = async () => {
-      try {
-        const [meRes, demoRes] = await Promise.allSettled([getAuthMe(), getDemoConfig()]);
-        if (!active) return;
-        if (demoRes.status === 'fulfilled' && demoRes.value) {
-          setDemoConfig(demoRes.value);
-        }
-        if (meRes.status === 'fulfilled' && meRes.value?.authenticated && meRes.value.user) {
-          setWorkspaceUserScope(meRes.value.user);
-          setUser(meRes.value.user);
-          refreshProjectsList();
-        }
-      } catch {
-        // Non-blocking init preserves Round 2 anonymous workspace cleanly
-      }
-    };
-    initSession();
-    return () => {
-      active = false;
-    };
-  }, [refreshProjectsList]);
-
-  useEffect(() => {
-    if (!analysis || viewMode !== 'workspace' || typeof window === 'undefined' || typeof document === 'undefined') {
-      return undefined;
-    }
-
-    const sectionPairs = [
-      ['overview', 'overview-section'],
-      ['requirements', 'requirements-section'],
-      ['missing', 'missing-section'],
-      ['questions', 'questions-section'],
-      ['deliverables', 'deliverables-section'],
-      ['brief', 'brief-section'],
-    ];
-
-    const updateActiveFromScroll = () => {
-      if (Date.now() < navLockUntilRef.current) {
-        return;
-      }
-
-      const headerEl = document.querySelector('header');
-      const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 56;
-      const anchorOffset = Math.max(headerHeight + 96, Math.round(window.innerHeight * 0.28));
-
-      const docEl = document.documentElement;
-      if (docEl && docEl.scrollHeight > window.innerHeight && window.innerHeight + window.scrollY >= docEl.scrollHeight - 24) {
-        const briefEl = document.getElementById('brief-section');
-        if (briefEl && briefEl.getBoundingClientRect().top < window.innerHeight * 0.85) {
-          setActiveSection('brief');
-          return;
-        }
-      }
-
-      let current = 'overview';
-      for (const [sectionId, elementId] of sectionPairs) {
-        const el = document.getElementById(elementId);
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= anchorOffset) {
-          current = sectionId;
-        }
-      }
-      setActiveSection(current);
-    };
-
-    window.addEventListener('scroll', updateActiveFromScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', updateActiveFromScroll);
-    };
-  }, [analysis, viewMode]);
-
-  const counts = useMemo(
-    () => (analysis ? recalculateCounts(analysis.requirements) : null),
-    [analysis]
-  );
-
-  const highlightedSpan = useMemo(() => {
-    if (
-      selectedItem?.type === 'requirement' &&
-      analysis?.requirements?.[selectedItem.index]?.sourceEvidence
-    ) {
-      return analysis.requirements[selectedItem.index].sourceEvidence;
-    }
-    return null;
-  }, [analysis, selectedItem]);
-
-  const showNotice = (msg) => {
-    setWorkspaceNotice(msg);
-    setTimeout(() => {
-      setWorkspaceNotice((prev) => (prev === msg ? '' : prev));
-    }, 4500);
-  };
-
-  const applyProjectDetail = (detail) => {
+  const applyProjectDetail = useCallback((detail) => {
     if (!detail?.currentVersion) return;
     const hydrated = hydrateWorkspaceFromVersion(detail.currentVersion);
     if (!hydrated) return;
@@ -277,8 +209,93 @@ export default function App() {
     setActiveProject(detail.project);
     setProjectVersions(detail.versions || []);
     setSelectedItem(null);
-    setActiveSection('overview');
+    setAnalysisTab('overview');
     setViewMode('workspace');
+    writeTabProjectId(detail.project?.id || null);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleUnauthorized = () => {
+      setWorkspaceUserScope(null);
+      setUser(null);
+      setSaveModalOpen(false);
+      setShowDemoCredentials(false);
+      setAuthContextMessage(
+        'Your server session expired (for example, after a backend restart). Sign in with your account or open Try Judge Demo to view the judge credentials. Your workspace edits remain safe.'
+      );
+      setAuthModalOpen(true);
+    };
+    window.addEventListener('briefready:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('briefready:unauthorized', handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const initSession = async () => {
+      try {
+        const [meRes, demoRes] = await Promise.allSettled([getAuthMe(), getDemoConfig()]);
+        if (!active) return;
+        if (demoRes.status === 'fulfilled' && demoRes.value) {
+          setDemoConfig(demoRes.value);
+        }
+        if (meRes.status === 'fulfilled' && meRes.value?.authenticated && meRes.value.user) {
+          setWorkspaceUserScope(meRes.value.user);
+          setUser(meRes.value.user);
+          refreshProjectsList();
+          if (typeof window !== 'undefined') {
+            let tabProjectId = null;
+            try {
+              tabProjectId = window.sessionStorage.getItem('briefready_active_project_id');
+            } catch {
+              tabProjectId = null;
+            }
+            if (tabProjectId) {
+              try {
+                const detail = await getProjectDetail(tabProjectId);
+                if (active && detail?.currentVersion) {
+                  applyProjectDetail(detail);
+                }
+              } catch {
+                try {
+                  window.sessionStorage.removeItem('briefready_active_project_id');
+                } catch {
+                  // ignore cleanly
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // Non-blocking init preserves Round 2 anonymous workspace cleanly
+      }
+    };
+    initSession();
+    return () => {
+      active = false;
+    };
+  }, [refreshProjectsList, applyProjectDetail]);
+
+  const counts = useMemo(
+    () => (analysis ? recalculateCounts(analysis.requirements) : null),
+    [analysis]
+  );
+
+  const highlightedSpan = useMemo(() => {
+    if (
+      selectedItem?.type === 'requirement' &&
+      analysis?.requirements?.[selectedItem.index]?.sourceEvidence
+    ) {
+      return analysis.requirements[selectedItem.index].sourceEvidence;
+    }
+    return null;
+  }, [analysis, selectedItem]);
+
+  const showNotice = (msg, duration = 4500) => {
+    setWorkspaceNotice(msg);
+    setTimeout(() => {
+      setWorkspaceNotice((prev) => (prev === msg ? '' : prev));
+    }, duration);
   };
 
   const handleAuthenticated = async (authUser, customNotice) => {
@@ -303,28 +320,31 @@ export default function App() {
     await handleAuthenticated(res.user, `Account created for ${res.user.name}.`);
   };
 
-  const handleDemoLogin = async () => {
-    const res = await loginDemoAccount();
-    await handleAuthenticated(
-      res.user,
-      'Judge Demo Sandbox active — sample versioned projects and client reviews are loaded in My Projects.'
-    );
-    if (!analysis) {
-      setViewMode('projects');
-    }
+  const handleShowJudgeDemoCredentials = () => {
+    pendingActionRef.current = null;
+    setAuthContextMessage('');
+    setShowDemoCredentials(true);
+    setAuthModalOpen(true);
   };
 
   const handleLogout = async () => {
-    await logoutAccount();
-    setWorkspaceUserScope(null);
-    setUser(null);
-    setProjects([]);
-    setActiveProject(null);
-    setProjectVersions([]);
-    setProjectReviews([]);
-    setReviewDashboard(null);
-    setViewMode('workspace');
-    showNotice('Signed out cleanly.');
+    if (actionBusyRef.current.logout) return;
+    actionBusyRef.current.logout = true;
+    try {
+      await logoutAccount();
+      writeTabProjectId(null);
+      setWorkspaceUserScope(null);
+      setUser(null);
+      setProjects([]);
+      setActiveProject(null);
+      setProjectVersions([]);
+      setProjectReviews([]);
+      setReviewDashboard(null);
+      setViewMode('workspace');
+      showNotice('Signed out cleanly.', 2000);
+    } finally {
+      actionBusyRef.current.logout = false;
+    }
   };
 
   const handleResetDemoWorkspace = () => {
@@ -336,6 +356,7 @@ export default function App() {
       onConfirm: async () => {
         setConfirmState(null);
         await resetDemoWorkspace();
+        writeTabProjectId(null);
         setActiveProject(null);
         setProjectVersions([]);
         await refreshProjectsList();
@@ -351,6 +372,7 @@ export default function App() {
     }
     pendingActionRef.current = callback;
     setAuthContextMessage(message);
+    setShowDemoCredentials(false);
     setAuthModalOpen(true);
   };
 
@@ -360,14 +382,14 @@ export default function App() {
       return;
     }
     if (nextView === 'projects') {
-      requireAuthThen('Sign in or click Try Judge Demo to open your saved browser workspaces and versions.', () => {
+      requireAuthThen('Sign in to open your saved browser workspaces and versions. Judges can view demo credentials in this dialog.', () => {
         setViewMode('projects');
         refreshProjectsList();
       });
       return;
     }
     if (nextView === 'reviews') {
-      requireAuthThen('Sign in or click Try Judge Demo to inspect client approvals and comments.', () => {
+      requireAuthThen('Sign in to inspect client approvals and comments. Judges can view demo credentials in this dialog.', () => {
         setViewMode('reviews');
         refreshReviewDashboard();
       });
@@ -375,11 +397,14 @@ export default function App() {
   };
 
   const handleOpenProject = async (projectId) => {
+    const seq = ++openProjectSeqRef.current;
     try {
       const detail = await getProjectDetail(projectId);
+      if (seq !== openProjectSeqRef.current) return;
       applyProjectDetail(detail);
       showNotice(`Loaded ${detail.project.title} (v${detail.project.currentVersionNumber}).`);
     } catch (err) {
+      if (seq !== openProjectSeqRef.current) return;
       setApiError(err.message || 'Could not open saved project.');
     }
   };
@@ -387,59 +412,80 @@ export default function App() {
   const handleSaveProjectTrigger = () => {
     if (!analysis) return;
     requireAuthThen(
-      'Sign in or use Try Judge Demo to save this analysis into your browser workspace — your unsaved edits remain ready.',
+      'Sign in to save this analysis into your browser workspace. Judges can view demo credentials in this dialog; your unsaved edits remain ready.',
       () => setSaveModalOpen(true)
     );
   };
 
   const handleSaveProjectSubmit = async ({ title, clientName, description, projectType: pt, changeSummary }) => {
-    const payload = serializeWorkspaceToVersionPayload(analysis, editedBriefFields, staleBriefFields);
-    if (activeProject) {
-      const detail = await saveProjectVersion(activeProject.id, { payload, changeSummary });
+    if (actionBusyRef.current.save) return;
+    actionBusyRef.current.save = true;
+    setIsSavingProject(true);
+    try {
+      const payload = serializeWorkspaceToVersionPayload(analysis, editedBriefFields, staleBriefFields);
+      if (activeProject) {
+        const detail = await saveProjectVersion(activeProject.id, { payload, changeSummary });
+        applyProjectDetail(detail);
+        await refreshProjectsList();
+        if (detail.duplicateSkipped) {
+          showNotice(`No workspace changes detected — kept current version v${detail.project.currentVersionNumber} in this browser.`);
+        } else {
+          showNotice(`Saved version v${detail.project.currentVersionNumber} in this browser.`);
+        }
+        return;
+      }
+
+      const detail = await createProject({
+        title,
+        clientName,
+        description,
+        projectType: pt,
+        initialPayload: payload,
+        changeSummary,
+      });
       applyProjectDetail(detail);
       await refreshProjectsList();
-      if (detail.duplicateSkipped) {
-        showNotice(`No workspace changes detected — kept current version v${detail.project.currentVersionNumber} (duplicate version skipped).`);
-      } else {
-        showNotice(`Saved immutable version v${detail.project.currentVersionNumber}.`);
-      }
-      return;
+      showNotice(`Project "${detail.project.title}" (v1) saved in this browser.`);
+    } finally {
+      actionBusyRef.current.save = false;
+      setIsSavingProject(false);
     }
-
-    const detail = await createProject({
-      title,
-      clientName,
-      description,
-      projectType: pt,
-      initialPayload: payload,
-      changeSummary,
-    });
-    applyProjectDetail(detail);
-    await refreshProjectsList();
-    showNotice(`Saved new project "${detail.project.title}" as v1.`);
   };
 
   const handleSelectVersion = async (projectId, versionNumber) => {
-    const verDetail = await getProjectVersion(projectId, versionNumber);
-    const hydrated = hydrateWorkspaceFromVersion(verDetail);
-    if (!hydrated) return;
-    const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(hydrated.analysis);
-    setOriginalAnalysis(snapshot);
-    setAnalysis({ ...currentAnalysis, ...hydrated.analysis });
-    setEditedBriefFields(hydrated.editedBriefFields);
-    setStaleBriefFields(hydrated.staleBriefFields);
-    setRawText(verDetail.rawClientRequest || '');
-    setVersionsOpen(false);
-    setViewMode('workspace');
-    showNotice(`Viewing snapshot v${versionNumber} (${verDetail.changeSummary}). Save edits to create a new version.`);
+    const seq = ++selectVersionSeqRef.current;
+    try {
+      const verDetail = await getProjectVersion(projectId, versionNumber);
+      if (seq !== selectVersionSeqRef.current) return;
+      const hydrated = hydrateWorkspaceFromVersion(verDetail);
+      if (!hydrated) return;
+      const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(hydrated.analysis);
+      setOriginalAnalysis(snapshot);
+      setAnalysis({ ...currentAnalysis, ...hydrated.analysis });
+      setEditedBriefFields(hydrated.editedBriefFields);
+      setStaleBriefFields(hydrated.staleBriefFields);
+      setRawText(verDetail.rawClientRequest || '');
+      setVersionsOpen(false);
+      setViewMode('workspace');
+      showNotice(`Viewing snapshot v${versionNumber} (${verDetail.changeSummary}). Save edits to create a new version.`);
+    } catch (err) {
+      if (seq !== selectVersionSeqRef.current) return;
+      setApiError(err?.message || `Could not load snapshot v${versionNumber}.`);
+    }
   };
 
   const handleRestoreVersion = async (projectId, versionNumber) => {
-    const detail = await restoreProjectVersion(projectId, versionNumber);
-    applyProjectDetail(detail);
-    await refreshProjectsList();
-    setVersionsOpen(false);
-    showNotice(`Restored v${versionNumber} cleanly as new version v${detail.project.currentVersionNumber}.`);
+    if (actionBusyRef.current.restore) return;
+    actionBusyRef.current.restore = true;
+    try {
+      const detail = await restoreProjectVersion(projectId, versionNumber);
+      applyProjectDetail(detail);
+      await refreshProjectsList();
+      setVersionsOpen(false);
+      showNotice(`Restored v${versionNumber} as new current version v${detail.project.currentVersionNumber}.`);
+    } finally {
+      actionBusyRef.current.restore = false;
+    }
   };
 
   const handleUpdateProjectMeta = async (projectId, meta) => {
@@ -454,12 +500,12 @@ export default function App() {
   const handleDeleteProject = (project) => {
     setConfirmState({
       title: `Delete "${project.title}"?`,
-      message: 'This permanently deletes the project, all immutable versions, client review links, and export mappings.',
+      message: 'Its saved versions, client review links, and export mappings will also be removed from this browser.',
       confirmLabel: 'Delete Project',
       tone: 'danger',
       onConfirm: async () => {
-        setConfirmState(null);
         await deleteProject(project.id);
+        setConfirmState(null);
         if (activeProject?.id === project.id) {
           setActiveProject(null);
           setProjectVersions([]);
@@ -472,7 +518,7 @@ export default function App() {
 
   const handleOpenExport = (tab = 'documents') => {
     requireAuthThen(
-      'Sign in or use Try Judge Demo to export PDF/DOCX files or configure Jira/Linear integrations.',
+      'Sign in to export PDF/DOCX files or configure Jira/Linear integrations. Judges can view demo credentials in this dialog.',
       () => setExportModalState({ open: true, tab })
     );
   };
@@ -506,19 +552,26 @@ export default function App() {
     );
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (overrideText) => {
+    if (actionBusyRef.current.submit) return;
+    const textToAnalyze = typeof overrideText === 'string' ? overrideText : rawText;
+    if (typeof overrideText === 'string') {
+      setRawText(overrideText);
+    }
     setValidationError('');
     setApiError('');
 
-    if (!rawText || !rawText.trim()) {
+    if (!textToAnalyze || !textToAnalyze.trim()) {
       setValidationError('Please enter a client request before running analysis.');
       return;
     }
-    if (rawText.length > MAX_REQUEST_LENGTH) {
+    if (textToAnalyze.length > MAX_REQUEST_LENGTH) {
       setValidationError(`Request text must not exceed ${MAX_REQUEST_LENGTH.toLocaleString()} characters.`);
       return;
     }
 
+    actionBusyRef.current.submit = true;
+    writeTabProjectId(null);
     setOriginalAnalysis(null);
     setAnalysis(null);
     setActiveProject(null);
@@ -526,16 +579,17 @@ export default function App() {
     setEditedBriefFields({});
     setStaleBriefFields({});
     setSelectedItem(null);
-    setActiveSection('overview');
+    setAnalysisTab('overview');
     setIsLoading(true);
     try {
-      const result = await analyzeRequest({ rawText, projectType });
+      const result = await analyzeRequest({ rawText: textToAnalyze, projectType });
       const { originalAnalysis: snapshot, currentAnalysis } = normalizeAnalysisState(result);
       setOriginalAnalysis(snapshot);
       setAnalysis(currentAnalysis);
     } catch (error) {
       setApiError(error?.message || 'An unexpected error occurred during analysis.');
     } finally {
+      actionBusyRef.current.submit = false;
       setIsLoading(false);
     }
   };
@@ -572,12 +626,13 @@ export default function App() {
     setEditedBriefFields({});
     setStaleBriefFields({});
     setSelectedItem(null);
-    setActiveSection('overview');
+    setAnalysisTab('overview');
     setIsInspectorOpen(false);
     setRawText('');
     setProjectType('AUTO_DETECT');
     setValidationError('');
     setApiError('');
+    writeTabProjectId(null);
     setViewMode('workspace');
     if (typeof document !== 'undefined') {
       document.getElementById('client-request-textarea')?.focus();
@@ -624,34 +679,22 @@ export default function App() {
     performLoadSample();
   };
 
-  const handleNavigateSection = (sectionId, elementId) => {
-    navLockUntilRef.current = Date.now() + 700;
-    setActiveSection(sectionId);
-    if (sectionId === 'overview') {
-      setSelectedItem(null);
-    }
-    if (typeof document !== 'undefined') {
-      const el = document.getElementById(elementId);
-      if (el) {
-        const headerEl = document.querySelector('header');
-        const offset = (headerEl ? headerEl.getBoundingClientRect().height : 56) + 20;
-        if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-          const targetTop = el.getBoundingClientRect().top + window.scrollY - offset;
-          window.scrollTo({ top: Math.max(0, targetTop), behavior: 'smooth' });
-        } else {
-          el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-        }
-      }
-    }
-  };
-
   const handleSelectItem = (type, index, openDrawer = false) => {
     setSelectedItem({ type, index });
-    if (type === 'requirement') setActiveSection('requirements');
-    if (type === 'question') setActiveSection('questions');
-    if (type === 'deliverable') setActiveSection('deliverables');
-    if (openDrawer && typeof window !== 'undefined' && window.innerWidth < 1280) {
-      setIsInspectorOpen(true);
+    if (type === 'requirement') setAnalysisTab('requirements');
+    if (type === 'question') setAnalysisTab('questions');
+    if (type === 'deliverable') setAnalysisTab('deliverables');
+    if (openDrawer && typeof window !== 'undefined') {
+      setIsInspectorOpen(false);
+      setAnalysisTab('overview');
+      window.setTimeout(() => {
+        const message = document.getElementById('original-client-message');
+        if (!message) return;
+        message.open = true;
+        const header = document.querySelector('header');
+        const offset = (header?.getBoundingClientRect().height || 56) + 20;
+        window.scrollTo({ top: Math.max(0, message.getBoundingClientRect().top + window.scrollY - offset), behavior: 'smooth' });
+      }, 0);
     }
   };
 
@@ -852,249 +895,251 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F8FC] text-[#202939] lg:flex">
+    <div className="min-h-screen bg-[#FFFFFF] text-[#111111] lg:flex">
       <Sidebar
         viewMode={viewMode}
         onSelectView={handleSelectView}
         hasAnalysis={Boolean(analysis)}
-        activeSection={activeSection}
-        counts={counts}
-        missingCount={analysis?.missingInformationChecklist?.length ?? null}
-        questionsCount={analysis?.clarificationQuestions?.length ?? null}
-        deliverablesCount={analysis?.deliverablesChecklist?.length ?? null}
-        onNavigate={handleNavigateSection}
         onNewAnalysis={handleReset}
         isMobileOpen={isMobileNavOpen}
         onCloseMobile={() => setIsMobileNavOpen(false)}
         projectCount={projects.length}
+        user={user}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col bg-[#FFFFFF]">
         <WorkspaceHeader
           viewMode={viewMode}
           analysis={analysis}
           activeProject={activeProject}
+          reviewCount={projectReviews.length}
           user={user}
           demoEnabled={Boolean(demoConfig?.enabled)}
           onOpenMobileNav={() => setIsMobileNavOpen(true)}
+          onGoWorkspace={() => setViewMode('workspace')}
           onOpenInspector={() => setIsInspectorOpen(true)}
           onReset={handleReset}
           onSaveProject={handleSaveProjectTrigger}
+          isSavingProject={isSavingProject}
           onOpenVersions={() => setVersionsOpen(true)}
           onOpenShareReview={() => setReviewsModalOpen(true)}
           onOpenExportIntegrations={(tab) => handleOpenExport(tab)}
-          onOpenAuth={() => {
-            setAuthContextMessage('');
-            setAuthModalOpen(true);
-          }}
-          onQuickDemo={handleDemoLogin}
+          onQuickDemo={handleShowJudgeDemoCredentials}
           onLogout={handleLogout}
         />
 
         <div className="flex min-w-0 flex-1">
-          <main className="min-w-0 flex-1 space-y-5 p-4 sm:p-5 lg:p-6">
-            {workspaceNotice && (
-              <div
-                role="status"
-                className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-900"
-              >
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
-                <span>{workspaceNotice}</span>
-              </div>
-            )}
+          <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-10">
+            <div
+              className={`mx-auto w-full space-y-6 ${
+                viewMode === 'workspace'
+                  ? analysis || isLoading
+                    ? 'max-w-[1120px]'
+                    : 'max-w-[1080px]'
+                  : 'max-w-5xl'
+              } ${!analysis && !isLoading && viewMode === 'workspace' ? 'py-5 sm:py-8' : ''}`}
+            >
+              {workspaceNotice && (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-[#D2D2CF] bg-[#FAFAFA] px-4 py-2.5 text-xs font-medium text-[#111111]"
+                >
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[#111111]" strokeWidth={1.75} aria-hidden="true" />
+                  <span>{workspaceNotice}</span>
+                </div>
+              )}
 
-            {viewMode === 'projects' && user ? (
-              <ProjectsDashboard
-                user={user}
-                projects={projects}
-                isLoading={projectsLoading}
-                onOpenProject={handleOpenProject}
-                onCreateNewAnalysis={performReset}
-                onUpdateProjectMeta={handleUpdateProjectMeta}
-                onDeleteProject={handleDeleteProject}
-                onResetDemoWorkspace={user.demo ? handleResetDemoWorkspace : null}
-                onOpenReviewDashboard={() => handleSelectView('reviews')}
-              />
-            ) : viewMode === 'reviews' && user ? (
-              <ClientReviewDashboardView
-                dashboard={reviewDashboard}
-                isLoading={reviewDashboardLoading}
-                onRefresh={refreshReviewDashboard}
-                onOpenProject={handleOpenProject}
-                onGetReviewDetail={getDeveloperReviewDetail}
-                onAddDeveloperComment={addDeveloperReviewComment}
-                onRevokeReview={revokeClientReview}
-              />
-            ) : (
-              <>
-                {!user && demoConfig?.enabled && !analysis && (
-                  <div className="flex flex-col gap-3 rounded-xl border border-[#7776D8]/35 bg-[#F5F6FF] p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-start gap-2.5">
-                      <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#4F4EC0]" aria-hidden="true" />
-                      <div className="space-y-1.5 text-xs leading-relaxed text-[#202939]">
-                        <div>
-                          <strong>Evaluating BriefReady?</strong> Analyze any request anonymously below, or launch the{' '}
-                          <strong>Judge Demo Sandbox</strong> to inspect saved multi-version projects, client approval links, PDF/DOCX exports, and Jira/Linear integrations.
-                        </div>
-                        {demoConfig.email && (
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] text-[#475467]">
-                            <span>
-                              <strong className="text-[#202939]">Demo Email:</strong>{' '}
-                              <code className="font-mono text-[#4F4EC0]">{demoConfig.email}</code>
-                            </span>
-                            {demoConfig.password && (
-                              <span>
-                                <strong className="text-[#202939]">Password:</strong>{' '}
-                                <code className="font-mono text-[#4F4EC0]">{demoConfig.password}</code>
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAuthModalOpen(true)}
-                        className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC]"
-                      >
-                        Sign In
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDemoLogin}
-                        className="rounded-lg bg-[#5B5AC7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0]"
-                      >
-                        Try Judge Demo
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                <RequestForm
-                  rawText={rawText}
-                  onRawTextChange={(val) => {
-                    setRawText(val);
-                    if (validationError) setValidationError('');
-                  }}
-                  projectType={projectType}
-                  onProjectTypeChange={setProjectType}
-                  onSubmit={handleSubmit}
-                  onClear={handleClear}
-                  onLoadSample={handleLoadSample}
-                  isLoading={isLoading}
-                  validationError={validationError}
-                  apiError={apiError}
+              {viewMode === 'projects' && user ? (
+                <ProjectsDashboard
+                  user={user}
+                  projects={projects}
+                  isLoading={projectsLoading}
+                  onOpenProject={handleOpenProject}
+                  onCreateNewAnalysis={performReset}
+                  onUpdateProjectMeta={handleUpdateProjectMeta}
+                  onDeleteProject={handleDeleteProject}
+                  onResetDemoWorkspace={user.demo ? handleResetDemoWorkspace : null}
+                  onOpenReviewDashboard={() => handleSelectView('reviews')}
                 />
+              ) : viewMode === 'reviews' && user ? (
+                <ClientReviewDashboardView
+                  dashboard={reviewDashboard}
+                  isLoading={reviewDashboardLoading}
+                  onRefresh={refreshReviewDashboard}
+                  onOpenProject={handleOpenProject}
+                  onGetReviewDetail={getDeveloperReviewDetail}
+                  onAddDeveloperComment={addDeveloperReviewComment}
+                  onRevokeReview={revokeClientReview}
+                />
+              ) : (
+                <>
+                  {!analysis && (
+                    <RequestForm
+                      rawText={rawText}
+                      onRawTextChange={(val) => {
+                        setRawText(val);
+                        if (validationError) setValidationError('');
+                      }}
+                      projectType={projectType}
+                      onProjectTypeChange={setProjectType}
+                      onSubmit={handleSubmit}
+                      onClear={handleClear}
+                      onLoadSample={handleLoadSample}
+                      isLoading={isLoading}
+                      validationError={validationError}
+                      apiError={apiError}
+                    />
+                  )}
 
-                {!analysis && !isLoading && (
-                  <section
-                    aria-label="How BriefReady works"
-                    className="grid grid-cols-1 divide-y divide-[#E5E7EB] rounded-xl border border-[#E5E7EB] bg-white shadow-2xs md:grid-cols-3 md:divide-x md:divide-y-0"
-                  >
-                    <div className="p-4">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">1. Capture Input</p>
-                      <p className="mt-1 text-sm font-semibold text-[#202939]">Preserve verbatim client text</p>
-                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                        Keep the client&apos;s exact wording untouched so every confirmed or unclear finding maps back to
-                        real source positions.
-                      </p>
-                    </div>
-                    <div className="p-4">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">2. Verify &amp; Save</p>
-                      <p className="mt-1 text-sm font-semibold text-[#202939]">Source Integrity Gate &amp; Versions</p>
-                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                        Verify quotes deterministically, save immutable browser-persisted project versions, and collect client sign-off via private review links.
-                      </p>
-                    </div>
-                    <div className="p-4">
-                      <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">3. Review &amp; Export</p>
-                      <p className="mt-1 text-sm font-semibold text-[#202939]">PDF, DOCX, Jira &amp; Linear handoff</p>
-                      <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                        Download client-ready PDF/DOCX specs, push confirmed requirements to Jira or Linear, or copy Markdown cleanly.
-                      </p>
-                    </div>
-                  </section>
-                )}
+                  {analysis && (
+                    <div className="space-y-8" aria-live="polite">
+                      <div role="tablist" aria-label="Project review sections" className="sticky top-16 z-20 flex min-w-0 gap-1 overflow-x-auto border-b border-[#E2E6E7] bg-white/95 py-2 backdrop-blur">
+                        {ANALYSIS_TABS.map(([tab, label], index) => (
+                          <button
+                            key={tab}
+                            id={`analysis-tab-${tab}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={analysisTab === tab}
+                            aria-controls="analysis-panel"
+                            tabIndex={analysisTab === tab ? 0 : -1}
+                            onClick={() => {
+                              setAnalysisTab(tab);
+                              if (analysisTab !== tab) window.scrollTo({ left: 0, top: 0, behavior: 'smooth' });
+                            }}
+                            onKeyDown={(event) => {
+                              const nextIndexByKey = {
+                                ArrowRight: (index + 1) % ANALYSIS_TABS.length,
+                                ArrowLeft: (index - 1 + ANALYSIS_TABS.length) % ANALYSIS_TABS.length,
+                                Home: 0,
+                                End: ANALYSIS_TABS.length - 1,
+                              };
+                              const nextIndex = nextIndexByKey[event.key];
+                              if (nextIndex === undefined) return;
+                              event.preventDefault();
+                              const nextTab = ANALYSIS_TABS[nextIndex][0];
+                              setAnalysisTab(nextTab);
+                              document.getElementById(`analysis-tab-${nextTab}`)?.focus();
+                            }}
+                            className={`shrink-0 rounded-md px-3 py-2 text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#326456] ${analysisTab === tab ? 'bg-[#17191B] font-medium text-white' : 'text-[#5F6870] hover:bg-[#F5F6F6] hover:text-[#17191B]'}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
 
-                {analysis && (
-                  <div className="space-y-5" aria-live="polite">
-                    <div className="rounded-lg border border-amber-200 bg-[#FFF2D6]/65 px-3.5 py-2.5 text-xs leading-relaxed text-amber-950">
-                      <div className="flex items-start gap-2">
-                        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-                        <p>
-                          {analysis.humanReviewNotice ||
-                            'Human review required: Review and edit all extracted findings, classifications, and brief fields before sharing with a client.'}
-                        </p>
+                      <div
+                        id="analysis-panel"
+                        role="tabpanel"
+                        aria-labelledby={`analysis-tab-${analysisTab}`}
+                        tabIndex={0}
+                        className="min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#326456]"
+                      >
+                      {analysisTab === 'overview' && <>
+                      <div className="rounded-lg border border-[#E8E8E6] bg-[#FFFFFF] px-4 py-2.5 text-xs leading-relaxed text-[#555555]">
+                        <div className="flex items-start gap-2">
+                          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111]" strokeWidth={1.75} aria-hidden="true" />
+                          <p>
+                            AI generated this first draft. Review the requirements and open questions before sharing it with your client.
+                          </p>
+                        </div>
+                      </div>
+
+                      <ExecutiveSummaryPanel
+                        analysis={analysis}
+                        counts={counts}
+                        highlightedSpan={highlightedSpan}
+                        activeProject={activeProject}
+                      />
+
+                      </>}
+
+                      {analysisTab === 'requirements' && <>
+                      <RequirementsSection
+                        requirements={analysis.requirements}
+                        counts={counts}
+                        selectedIndex={selectedItem?.type === 'requirement' ? selectedItem.index : null}
+                        onSelectRequirement={(idx) => handleSelectItem('requirement', idx)}
+                        onInspectRequirement={(idx) => handleSelectItem('requirement', idx, true)}
+                        onUpdateRequirement={handleUpdateRequirement}
+                        onReclassifyRequirement={handleReclassifyRequirement}
+                        onToggleEditReviewed={handleToggleEditReviewed}
+                        onRemoveRequirement={handleRemoveRequirement}
+                      />
+                      </>}
+
+                      {analysisTab === 'questions' && <>
+                      <GapsAndQuestionsSection
+                        vagueExpressions={analysis.vagueExpressions}
+                        missingChecklist={analysis.missingInformationChecklist}
+                        clarificationQuestions={analysis.clarificationQuestions}
+                        selectedQuestionIndex={selectedItem?.type === 'question' ? selectedItem.index : null}
+                        onSelectQuestion={(idx) => handleSelectItem('question', idx)}
+                        onInspectQuestion={(idx) => handleSelectItem('question', idx, true)}
+                        onUpdateQuestion={handleUpdateQuestion}
+                        onRemoveQuestion={handleRemoveQuestion}
+                      />
+                      </>}
+
+                      {analysisTab === 'deliverables' && <>
+                      <DeliverablesSection
+                        deliverables={analysis.deliverablesChecklist}
+                        selectedIndex={selectedItem?.type === 'deliverable' ? selectedItem.index : null}
+                        onSelectDeliverable={(idx) => handleSelectItem('deliverable', idx)}
+                        onInspectDeliverable={(idx) => handleSelectItem('deliverable', idx, true)}
+                        onToggleDeliverable={handleToggleDeliverable}
+                        onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
+                        onUpdateDeliverable={handleUpdateDeliverable}
+                        onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
+                        onAddDeliverable={handleAddDeliverable}
+                        onRemoveDeliverable={handleRemoveDeliverable}
+                      />
+                      </>}
+
+                      {analysisTab === 'brief' && <>
+                      <EditableBriefSection
+                        brief={analysis.brief}
+                        resolvedProjectType={analysis.resolvedProjectType}
+                        editedFields={editedBriefFields}
+                        staleFields={staleBriefFields}
+                        onUpdateBrief={handleUpdateBrief}
+                        onSyncField={handleSyncBriefField}
+                        onSyncAllStale={handleSyncAllStaleBriefFields}
+                      />
+                      </>}
+
+                      {analysisTab === 'update' && <>
+                      <RequestForm
+                        hasAnalysis
+                        rawText={rawText}
+                        onRawTextChange={(val) => {
+                          setRawText(val);
+                          if (validationError) setValidationError('');
+                        }}
+                        projectType={projectType}
+                        onProjectTypeChange={setProjectType}
+                        onSubmit={handleSubmit}
+                        onFollowUpSubmit={(nextText) => handleSubmit(nextText)}
+                        onClear={handleClear}
+                        onLoadSample={handleLoadSample}
+                        isLoading={isLoading}
+                        validationError={validationError}
+                        apiError={apiError}
+                      />
+                      </>}
                       </div>
                     </div>
-
-                    <CopyActionsBar
-                      analysis={analysis}
-                      onOpenExport={(tab) => handleOpenExport(tab)}
-                    />
-
-                    <ExecutiveSummaryPanel
-                      analysis={analysis}
-                      counts={counts}
-                      highlightedSpan={highlightedSpan}
-                    />
-
-                    <RequirementsSection
-                      requirements={analysis.requirements}
-                      counts={counts}
-                      selectedIndex={selectedItem?.type === 'requirement' ? selectedItem.index : null}
-                      onSelectRequirement={(idx) => handleSelectItem('requirement', idx)}
-                      onInspectRequirement={(idx) => handleSelectItem('requirement', idx, true)}
-                      onUpdateRequirement={handleUpdateRequirement}
-                      onReclassifyRequirement={handleReclassifyRequirement}
-                      onToggleEditReviewed={handleToggleEditReviewed}
-                      onRemoveRequirement={handleRemoveRequirement}
-                    />
-
-                    <GapsAndQuestionsSection
-                      vagueExpressions={analysis.vagueExpressions}
-                      missingChecklist={analysis.missingInformationChecklist}
-                      clarificationQuestions={analysis.clarificationQuestions}
-                      selectedQuestionIndex={selectedItem?.type === 'question' ? selectedItem.index : null}
-                      onSelectQuestion={(idx) => handleSelectItem('question', idx)}
-                      onInspectQuestion={(idx) => handleSelectItem('question', idx, true)}
-                      onUpdateQuestion={handleUpdateQuestion}
-                      onRemoveQuestion={handleRemoveQuestion}
-                    />
-
-                    <DeliverablesSection
-                      deliverables={analysis.deliverablesChecklist}
-                      selectedIndex={selectedItem?.type === 'deliverable' ? selectedItem.index : null}
-                      onSelectDeliverable={(idx) => handleSelectItem('deliverable', idx)}
-                      onInspectDeliverable={(idx) => handleSelectItem('deliverable', idx, true)}
-                      onToggleDeliverable={handleToggleDeliverable}
-                      onUpdateDeliverableTitle={handleUpdateDeliverableTitle}
-                      onUpdateDeliverable={handleUpdateDeliverable}
-                      onUpdateDeliverableStatus={handleUpdateDeliverableStatus}
-                      onAddDeliverable={handleAddDeliverable}
-                      onRemoveDeliverable={handleRemoveDeliverable}
-                    />
-
-                    <EditableBriefSection
-                      brief={analysis.brief}
-                      resolvedProjectType={analysis.resolvedProjectType}
-                      editedFields={editedBriefFields}
-                      staleFields={staleBriefFields}
-                      onUpdateBrief={handleUpdateBrief}
-                      onSyncField={handleSyncBriefField}
-                      onSyncAllStale={handleSyncAllStaleBriefFields}
-                    />
-                  </div>
-                )}
-              </>
-            )}
+                  )}
+                </>
+              )}
+            </div>
           </main>
 
-          {viewMode === 'workspace' && (
+          {viewMode === 'workspace' && Boolean(analysis) && (
             <PropertiesPanel
               analysis={analysis}
               counts={counts}
+              activeProject={activeProject}
               selectedItem={selectedItem}
               onClearSelection={() => setSelectedItem(null)}
               onSelectQuestion={(idx) => handleSelectItem('question', idx)}
@@ -1121,13 +1166,14 @@ export default function App() {
           open={authModalOpen}
           onClose={() => {
             setAuthModalOpen(false);
+            setShowDemoCredentials(false);
             pendingActionRef.current = null;
           }}
           demoConfig={demoConfig}
           onLogin={handleLogin}
           onRegister={handleRegister}
-          onDemoLogin={handleDemoLogin}
           contextMessage={authContextMessage}
+          showDemoCredentials={showDemoCredentials}
         />
       )}
 

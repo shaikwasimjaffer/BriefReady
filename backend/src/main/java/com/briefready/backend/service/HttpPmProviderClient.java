@@ -38,6 +38,7 @@ public class HttpPmProviderClient implements PmProviderClient {
     public HttpPmProviderClient() {
         this.httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
+            .followRedirects(HttpClient.Redirect.NEVER)
             .build();
         this.objectMapper = new ObjectMapper();
     }
@@ -297,6 +298,10 @@ public class HttpPmProviderClient implements PmProviderClient {
     }
 
     String validateSafeSiteUrl(String siteUrl) {
+        return sanitizeAndValidateSiteUrl(siteUrl);
+    }
+
+    public static String sanitizeAndValidateSiteUrl(String siteUrl) {
         if (siteUrl == null || siteUrl.isBlank()) {
             throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Jira Cloud site URL (e.g. https://your-team.atlassian.net) is required.");
         }
@@ -314,9 +319,13 @@ public class HttpPmProviderClient implements PmProviderClient {
             throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Localhost URLs are not valid Jira Cloud sites.");
         }
         try {
-            InetAddress addr = InetAddress.getByName(host);
-            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress() || addr.isSiteLocalAddress()) {
-                throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Private or link-local Jira URLs are blocked.");
+            for (InetAddress addr : InetAddress.getAllByName(host)) {
+                byte[] raw = addr.getAddress();
+                boolean uniqueLocalIpv6 = raw.length == 16 && (raw[0] & 0xFE) == 0xFC;
+                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress() || addr.isMulticastAddress() || uniqueLocalIpv6) {
+                    throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Private or link-local Jira URLs are blocked.");
+                }
             }
         } catch (AiAnalysisException ex) {
             throw ex;

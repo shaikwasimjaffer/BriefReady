@@ -1,18 +1,35 @@
 import { apiRequest } from './httpClient';
+import { ensureProjectSynced } from './workspaceClient';
+
+async function withProjectSyncRetry(projectId, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err?.status === 404 && projectId) {
+      await ensureProjectSynced(projectId);
+      return await fn();
+    }
+    throw err;
+  }
+}
 
 export function getReviewDashboard() {
   return apiRequest('/api/reviews/dashboard', { method: 'GET' });
 }
 
 export function listProjectReviews(projectId) {
-  return apiRequest(`/api/reviews/projects/${projectId}`, { method: 'GET' });
+  return withProjectSyncRetry(projectId, () =>
+    apiRequest(`/api/reviews/projects/${projectId}`, { method: 'GET' })
+  );
 }
 
 export function createProjectReview(projectId, config) {
-  return apiRequest(`/api/reviews/projects/${projectId}`, {
-    method: 'POST',
-    body: config,
-  });
+  return withProjectSyncRetry(projectId, () =>
+    apiRequest(`/api/reviews/projects/${projectId}`, {
+      method: 'POST',
+      body: config,
+    })
+  );
 }
 
 export function getDeveloperReviewDetail(reviewId) {

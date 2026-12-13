@@ -10,6 +10,7 @@ import com.briefready.backend.dto.AiExtractionResult;
 import com.briefready.backend.dto.AiExtractionResult.AiCandidateQuestion;
 import com.briefready.backend.dto.AiExtractionResult.AiDraftBrief;
 import com.briefready.backend.exception.AiAnalysisException;
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
@@ -49,6 +50,7 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
     private final String apiKey;
     private final long timeoutSeconds;
     private final ObjectMapper jsonMapper;
+    private final ObjectMapper lenientJsonMapper;
     private final BeanOutputConverter<GeminiExtractionPayload> outputConverter;
     private final BeanOutputConverter<GeminiQuoteRepairPayload> repairOutputConverter;
     private final ExecutorService executorService;
@@ -125,6 +127,11 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
         this.apiKey = apiKey;
         this.timeoutSeconds = timeoutSeconds;
         this.jsonMapper = jsonMapper != null ? jsonMapper : DEFAULT_JSON_MAPPER;
+        this.lenientJsonMapper = this.jsonMapper.copy()
+            .configure(JsonParser.Feature.ALLOW_UNQUOTED_FIELD_NAMES, true)
+            .configure(JsonParser.Feature.ALLOW_TRAILING_COMMA, true)
+            .configure(JsonParser.Feature.ALLOW_SINGLE_QUOTES, true)
+            .configure(JsonParser.Feature.ALLOW_COMMENTS, true);
         this.outputConverter = new BeanOutputConverter<>(GeminiExtractionPayload.class);
         this.repairOutputConverter = new BeanOutputConverter<>(GeminiQuoteRepairPayload.class);
         this.executorService = Executors.newVirtualThreadPerTaskExecutor();
@@ -156,16 +163,10 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
         String systemPrompt = buildSystemPrompt();
         String userPrompt = buildUserPrompt(rawText, requestedProjectType, outputConverter.getFormat());
 
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(Math.max(1L, timeoutSeconds));
         Future<String> pendingCall = null;
         try {
-            pendingCall = executorService.submit(() ->
-                chatClient.prompt()
-                    .system(systemPrompt)
-                    .user(userPrompt)
-                    .call()
-                    .content()
-            );
-
+            pendingCall = submitExtractionCall(chatClient, systemPrompt, userPrompt);
             String rawContent = pendingCall.get(timeoutSeconds, TimeUnit.SECONDS);
 
             if (rawContent == null || rawContent.isBlank()) {
@@ -175,14 +176,31 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
                 );
             }
 
-            GeminiExtractionPayload parsed = outputConverter.convert(rawContent);
-            if (parsed == null) {
-                throw new AiAnalysisException(
-                    HttpStatus.BAD_GATEWAY,
-                    "The AI provider returned an unreadable structured response. Please try again."
+            try {
+                GeminiExtractionPayload parsed = parseExtractionPayloadWithRecovery(rawContent);
+                return mapToAiExtractionResult(parsed);
+            } catch (RuntimeException parseEx) {
+                if (!isJsonParseFailure(parseEx)) {
+                    throw parseEx;
+                }
+                long remainingSeconds = TimeUnit.NANOSECONDS.toSeconds(deadlineNanos - System.nanoTime());
+                if (remainingSeconds < 3L) {
+                    throw parseEx;
+                }
+                log.warn(
+                    "Malformed structured AI JSON on first attempt ({}); executing one strict-JSON retry.",
+                    parseEx.getClass().getSimpleName()
                 );
+                String retryPrompt = userPrompt
+                    + "\n\nCRITICAL JSON RECOVERY REMINDER: Return strictly valid RFC-8259 JSON only. Quote every property name, escape any double quotes inside strings as \\\", and omit markdown fences.";
+                pendingCall = submitExtractionCall(chatClient, systemPrompt, retryPrompt);
+                String retryContent = pendingCall.get(remainingSeconds, TimeUnit.SECONDS);
+                if (retryContent == null || retryContent.isBlank()) {
+                    throw parseEx;
+                }
+                GeminiExtractionPayload retryParsed = parseExtractionPayloadWithRecovery(retryContent);
+                return mapToAiExtractionResult(retryParsed);
             }
-            return mapToAiExtractionResult(parsed);
         } catch (AiAnalysisException ex) {
             throw ex;
         } catch (TimeoutException ex) {
@@ -330,6 +348,78 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
         return SECRET_PATTERN.matcher(rawMessage).replaceAll("[REDACTED]");
     }
 
+    private Future<String> submitExtractionCall(ChatClient chatClient, String systemPrompt, String userPrompt) {
+        return executorService.submit(() ->
+            chatClient.prompt()
+                .system(systemPrompt)
+                .user(userPrompt)
+                .call()
+                .content()
+        );
+    }
+
+    private GeminiExtractionPayload parseExtractionPayloadWithRecovery(String rawContent) {
+        try {
+            GeminiExtractionPayload parsed = outputConverter.convert(rawContent);
+            if (parsed != null) {
+                return parsed;
+            }
+        } catch (RuntimeException primaryEx) {
+            if (!isJsonParseFailure(primaryEx)) {
+                throw primaryEx;
+            }
+            String extracted = extractJsonObjectCandidate(rawContent);
+            if (extracted != null) {
+                try {
+                    GeminiExtractionPayload lenient = lenientJsonMapper.readValue(extracted, GeminiExtractionPayload.class);
+                    if (lenient != null) {
+                        log.info("Recovered Gemini structured response via lenient JSON sanitization.");
+                        return lenient;
+                    }
+                } catch (JsonProcessingException ignored) {
+                    // Fall through and let caller decide whether a strict retry can run cleanly.
+                }
+            }
+            throw primaryEx;
+        }
+        throw new AiAnalysisException(
+            HttpStatus.BAD_GATEWAY,
+            "The AI provider returned an unreadable structured response. Please try again."
+        );
+    }
+
+    static String extractJsonObjectCandidate(String rawContent) {
+        if (rawContent == null) {
+            return null;
+        }
+        String trimmed = rawContent.trim();
+        if (trimmed.startsWith("```")) {
+            trimmed = trimmed.replaceAll("^```(?:json|JSON)?\\s*", "").replaceAll("\\s*```$", "").trim();
+        }
+        int start = trimmed.indexOf('{');
+        int end = trimmed.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            return trimmed.substring(start, end + 1);
+        }
+        return null;
+    }
+
+    private boolean isJsonParseFailure(Throwable ex) {
+        Throwable cursor = ex;
+        while (cursor != null) {
+            String msg = cursor.getMessage() != null ? cursor.getMessage().toLowerCase(java.util.Locale.ROOT) : "";
+            String cls = cursor.getClass().getSimpleName().toLowerCase(java.util.Locale.ROOT);
+            if (cls.contains("jackson") || cls.contains("json") || cls.contains("streamread")
+                || cls.contains("unexpectedendofinput")
+                || msg.contains("json") || msg.contains("parse") || msg.contains("deserialize")
+                || msg.contains("unexpected character") || msg.contains("unexpected end-of-input")) {
+                return true;
+            }
+            cursor = cursor.getCause();
+        }
+        return false;
+    }
+
     private AiAnalysisException mapJsonOrProviderException(RuntimeException ex) {
         String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
         String cls = ex.getClass().getSimpleName().toLowerCase();
@@ -376,6 +466,13 @@ public class SpringAiGeminiExtractor implements AiRequirementExtractor {
             return new AiAnalysisException(
                 HttpStatus.TOO_MANY_REQUESTS,
                 "AI provider rate limit or quota exceeded. Please wait a moment and try again."
+            );
+        }
+        if (message.contains("503") || message.contains("service unavailable") || message.contains("high demand")
+            || message.contains("overloaded") || message.contains("temporarily unavailable")) {
+            return new AiAnalysisException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "The AI provider is temporarily experiencing high demand. Your request text is preserved — please retry shortly."
             );
         }
         if (message.contains("timeout") || message.contains("timed out")) {

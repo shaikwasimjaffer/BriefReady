@@ -35,6 +35,10 @@ export async function ensureCsrfToken() {
     });
     if (res.ok) {
       const data = await res.json().catch(() => null);
+      const cookieToken = readCookie('XSRF-TOKEN');
+      if (cookieToken) {
+        return cookieToken;
+      }
       if (data?.token) {
         return data.token;
       }
@@ -63,32 +67,78 @@ export async function apiRequest(path, options = {}) {
     }
   }
 
+  const isIdempotentRead = method === 'GET' || method === 'HEAD';
+  const maxAttempts = isIdempotentRead && options.retrySafe !== false ? 2 : 1;
+
   let response;
-  try {
-    response = await fetch(buildApiUrl(path), {
-      ...options,
-      method,
-      credentials: options.credentials || 'include',
-      headers,
-      body: options.body !== undefined && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body,
-    });
-  } catch {
-    throw new Error(
-      'Unable to reach the BriefReady backend server. Check that the API is running and accessible.'
-    );
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutMs = options.timeoutMs ?? 25000;
+    const timer = controller && !options.signal ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      response = await fetch(buildApiUrl(path), {
+        ...options,
+        method,
+        credentials: options.credentials || 'include',
+        headers,
+        signal: options.signal || controller?.signal,
+        body: options.body !== undefined && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body,
+      });
+    } catch (networkErr) {
+      if (timer) clearTimeout(timer);
+      if (networkErr?.name === 'AbortError') {
+        const timeoutErr = new Error('The request timed out while waiting for the server. Please try again.', {
+          cause: networkErr,
+        });
+        timeoutErr.status = 408;
+        throw timeoutErr;
+      }
+      if (attempt < maxAttempts) {
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        continue;
+      }
+      throw new Error(
+        'Unable to reach the BriefReady backend server. Check that the API is running and accessible.',
+        { cause: networkErr }
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+
+    if (
+      attempt < maxAttempts &&
+      (response.status === 502 || response.status === 503 || response.status === 504)
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      continue;
+    }
+    break;
   }
 
   if (options.rawResponse) {
     if (!response.ok) {
       const errPayload = await response.json().catch(() => null);
-      throw new Error(extractApiErrorMessage(errPayload, response.status));
+      if (response.status === 401 && typeof window !== 'undefined' && !path.startsWith('/api/auth/')) {
+        window.dispatchEvent(new CustomEvent('briefready:unauthorized'));
+      }
+      const err = new Error(extractApiErrorMessage(errPayload, response.status));
+      err.status = response.status;
+      err.payload = errPayload;
+      throw err;
     }
     return response;
   }
 
   const payload = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(extractApiErrorMessage(payload, response.status));
+    if (response.status === 401 && typeof window !== 'undefined' && !path.startsWith('/api/auth/')) {
+      window.dispatchEvent(new CustomEvent('briefready:unauthorized'));
+    }
+    const err = new Error(extractApiErrorMessage(payload, response.status));
+    err.status = response.status;
+    err.payload = payload;
+    throw err;
   }
   return payload;
 }

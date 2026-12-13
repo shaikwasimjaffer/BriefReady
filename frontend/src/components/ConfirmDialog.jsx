@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
 
 export default function ConfirmDialog({
@@ -11,20 +11,34 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const [submitting, setSubmitting] = useState(false);
+
   useEffect(() => {
-    if (!open) return undefined;
+    if (!open) {
+      return undefined;
+    }
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !submitting) {
         onCancel?.();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [open, onCancel]);
+  }, [open, submitting, onCancel]);
 
   if (!open) return null;
 
   const isDanger = tone === 'danger';
+
+  const handleConfirmClick = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await onConfirm?.();
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
     <div
@@ -34,54 +48,51 @@ export default function ConfirmDialog({
       aria-labelledby="confirm-dialog-title"
       aria-describedby="confirm-dialog-desc"
     >
-      <div className="fixed inset-0 bg-[#202939]/35 backdrop-blur-[1px]" onClick={onCancel} />
-      <div className="relative z-10 w-full max-w-md rounded-xl border border-[#E5E7EB] bg-white p-5 shadow-xl">
+      <div className="fixed inset-0 bg-[#111111]/40" onClick={() => !submitting && onCancel?.()} />
+      <div className="relative z-10 w-full max-w-md rounded-lg border border-[#D2D2CF] bg-[#FFFFFF] p-5 shadow-xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                isDanger ? 'bg-rose-50 text-rose-600' : 'bg-[#FFF2D6] text-amber-700'
-              }`}
-            >
-              <AlertTriangle className="h-4.5 w-4.5" aria-hidden="true" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[#E8E8E6] bg-[#F4F4F2] text-[#111111]">
+              <AlertTriangle className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </div>
             <div>
-              <h3 id="confirm-dialog-title" className="text-sm font-semibold text-[#202939]">
+              <h3 id="confirm-dialog-title" className="text-sm font-medium text-[#111111]">
                 {title}
               </h3>
-              <p id="confirm-dialog-desc" className="mt-1 text-xs leading-relaxed text-[#475467]">
+              <p id="confirm-dialog-desc" className="mt-1 text-xs leading-relaxed text-[#505050]">
                 {message}
               </p>
             </div>
           </div>
           <button
             type="button"
+            disabled={submitting}
             onClick={onCancel}
             aria-label="Close confirmation dialog"
-            className="rounded-md p-1 text-[#475467] hover:bg-[#F7F8FC] hover:text-[#202939]"
+            className="rounded p-1 text-[#666666] transition hover:bg-[#F4F4F2] hover:text-[#111111] disabled:opacity-50"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
           <button
             type="button"
+            disabled={submitting}
             onClick={onCancel}
-            className="rounded-md border border-[#E5E7EB] bg-white px-3 py-1.5 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] focus:outline-none focus:ring-2 focus:ring-[#7776D8]/40"
+            className="rounded-md border border-[#E8E8E6] bg-[#FFFFFF] px-3 py-1.5 text-xs font-medium text-[#505050] transition hover:border-[#D2D2CF] hover:bg-[#FAFAFA] hover:text-[#111111] disabled:opacity-50"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
-            onClick={onConfirm}
-            className={`rounded-md px-3 py-1.5 text-xs font-medium text-white transition focus:outline-none focus:ring-2 focus:ring-offset-1 ${
-              isDanger
-                ? 'bg-rose-600 hover:bg-rose-700 focus:ring-rose-500'
-                : 'bg-[#4F4EC0] hover:bg-[#4342AC] focus:ring-[#4F4EC0]'
+            disabled={submitting}
+            onClick={handleConfirmClick}
+            className={`rounded-md px-3.5 py-1.5 text-xs font-medium text-[#FFFFFF] transition disabled:cursor-not-allowed disabled:opacity-60 ${
+              isDanger ? 'bg-[#111111] hover:bg-[#292929]' : 'bg-[#292929] hover:bg-[#111111]'
             }`}
           >
-            {confirmLabel}
+            {submitting ? 'Working...' : confirmLabel}
           </button>
         </div>
       </div>

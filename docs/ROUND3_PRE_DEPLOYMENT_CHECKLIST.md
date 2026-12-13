@@ -36,7 +36,7 @@
 
 - [ ] `GET https://briefready-3zpb.onrender.com/api/health` returns `{"status":"UP","service":"BriefReady API"}`
 - [ ] `https://brief-ready-gray.vercel.app/` loads with `0` console/network errors
-- [ ] **Auth & Demo:** Try Judge Demo login, reload page (session persists), sign out, verify protected routes require auth
+- [ ] **Auth & Demo:** Open Try Judge Demo and verify credentials appear without creating a session; sign in explicitly, reload (session persists), sign out, and verify protected routes require auth
 - [ ] **Workspaces & IndexedDB:** Run analysis, create project, refresh page (project persists via IndexedDB), edit & save `v2`, skip duplicate save, compare `v1` vs `v2`, restore `v1`
 - [ ] **Client Collaboration:** Generate share link, open `/review/{token}` in incognito, approve/request changes, submit clarification answer, post comment, verify developer dashboard, revoke link
 - [ ] **Exports & Integrations:** Download valid `.pdf` & `.docx`; optionally test Jira/Linear connection (`NOT LIVE-VERIFIED` until run against a real tenant)

@@ -48,16 +48,16 @@ export default function SaveProjectModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#202939]/40 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#111111]/40 p-4 "
       role="dialog"
       aria-modal="true"
       aria-labelledby="save-project-title"
     >
-      <div className="w-full max-w-md rounded-2xl border border-[#E5E7EB] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-4">
+      <div className="w-full max-w-md rounded-2xl border border-[#E8E8E6] bg-white shadow-xl">
+        <div className="flex items-center justify-between border-b border-[#E8E8E6] px-5 py-4">
           <div className="flex items-center gap-2">
-            <Save className="h-4 w-4 text-[#4F4EC0]" />
-            <h2 id="save-project-title" className="text-base font-semibold text-[#202939]">
+            <Save className="h-4 w-4 text-[#111111]" />
+            <h2 id="save-project-title" className="text-base font-semibold text-[#111111]">
               {isExistingProject ? 'Save New Immutable Version' : 'Save Workspace as Project'}
             </h2>
           </div>
@@ -65,7 +65,7 @@ export default function SaveProjectModal({
             type="button"
             onClick={onClose}
             aria-label="Close save dialog"
-            className="rounded-lg p-1.5 text-[#596579] hover:bg-[#F7F8FC]"
+            className="rounded-lg p-1.5 text-[#666666] hover:bg-[#FAFAFA]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -75,60 +75,64 @@ export default function SaveProjectModal({
           {!isExistingProject && (
             <>
               <div>
-                <label htmlFor="save-project-name" className="block text-xs font-medium text-[#202939]">
+                <label htmlFor="save-project-name" className="block text-xs font-medium text-[#111111]">
                   Project Title
                 </label>
                 <input
                   id="save-project-name"
                   type="text"
+                  maxLength={140}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-sm text-[#202939]"
+                  className="mt-1 w-full rounded-lg border border-[#E8E8E6] px-3 py-2 text-sm text-[#111111]"
                 />
               </div>
               <div>
-                <label htmlFor="save-client-name" className="block text-xs font-medium text-[#202939]">
-                  Client / Organization Name <span className="text-[#596579]">(optional)</span>
+                <label htmlFor="save-client-name" className="block text-xs font-medium text-[#111111]">
+                  Client / Organization Name <span className="text-[#666666]">(optional)</span>
                 </label>
                 <input
                   id="save-client-name"
                   type="text"
+                  maxLength={120}
                   value={clientName}
                   onChange={(e) => setClientName(e.target.value)}
                   placeholder="e.g., SmileCare Dental Studio"
-                  className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#202939]"
+                  className="mt-1 w-full rounded-lg border border-[#E8E8E6] px-3 py-2 text-xs text-[#111111]"
                 />
               </div>
               <div>
-                <label htmlFor="save-project-desc" className="block text-xs font-medium text-[#202939]">
-                  Project Summary Note <span className="text-[#596579]">(optional)</span>
+                <label htmlFor="save-project-desc" className="block text-xs font-medium text-[#111111]">
+                  Project Summary Note <span className="text-[#666666]">(optional)</span>
                 </label>
                 <textarea
                   id="save-project-desc"
                   rows={2}
+                  maxLength={500}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#202939]"
+                  className="mt-1 w-full rounded-lg border border-[#E8E8E6] px-3 py-2 text-xs text-[#111111]"
                 />
               </div>
             </>
           )}
 
           <div>
-            <label htmlFor="save-change-summary" className="block text-xs font-medium text-[#202939]">
+            <label htmlFor="save-change-summary" className="block text-xs font-medium text-[#111111]">
               Version Change Summary
             </label>
             <input
               id="save-change-summary"
               type="text"
+              maxLength={200}
               value={changeSummary}
               onChange={(e) => setChangeSummary(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-[#E5E7EB] px-3 py-2 text-xs text-[#202939]"
+              className="mt-1 w-full rounded-lg border border-[#E8E8E6] px-3 py-2 text-xs text-[#111111]"
             />
           </div>
 
           {error && (
-            <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+            <p role="alert" className="rounded-lg border border-dashed border-[#666666] bg-[#FAFAFA] px-3 py-2 text-xs text-[#111111]">
               {error}
             </p>
           )}
@@ -137,14 +141,14 @@ export default function SaveProjectModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-[#E5E7EB] px-3 py-1.5 text-xs font-medium text-[#475467]"
+              className="rounded-lg border border-[#E8E8E6] px-3 py-1.5 text-xs font-medium text-[#555555]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#5B5AC7] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#4F4EC0]"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#292929]"
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
               {isExistingProject ? 'Save New Version' : 'Save Project'}

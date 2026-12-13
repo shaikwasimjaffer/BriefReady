@@ -2,6 +2,10 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
+function selectAnalysisTab(name) {
+  fireEvent.click(screen.getByRole('tab', { name: new RegExp(name, 'i') }));
+}
+
 const MOCK_ANALYSIS_RESPONSE = {
   originalRequest: 'Build a modern clinic website with online booking.',
   requestedProjectType: 'WEBSITE_WEB_APP',
@@ -117,11 +121,21 @@ describe('BriefReady App', () => {
     });
   });
 
-  it('renders application shell and validates blank submission', async () => {
+  it('renders application shell, disables blank Analyze button, and validates whitespace submission via Enter', async () => {
     render(<App />);
     expect(screen.getByText('BriefReady')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
+    const analyzeBtn = screen.getByRole('button', { name: /analyze request/i });
+    expect(analyzeBtn).toBeDisabled();
+
+    const textarea = screen.getByLabelText(/^(client request|paste the conversation)$/i);
+    fireEvent.keyDown(textarea, { key: 'Enter', code: 'Enter' });
+    expect(await screen.findByRole('alert')).toHaveTextContent(/please enter a client request/i);
+
+    fireEvent.change(textarea, { target: { value: '   ' } });
+    expect(analyzeBtn).toBeDisabled();
+
+    fireEvent.keyDown(textarea, { key: 'Enter' });
     expect(await screen.findByRole('alert')).toHaveTextContent(/please enter a client request/i);
   });
 
@@ -133,15 +147,15 @@ describe('BriefReady App', () => {
     globalThis.fetch = vi.fn().mockReturnValue(pendingPromise);
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'Build a clinic website.' },
     });
-    fireEvent.change(screen.getByLabelText(/project category/i), {
+    fireEvent.change(screen.getByLabelText(/project type/i), {
       target: { value: 'WEBSITE_WEB_APP' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
-    expect(screen.getByRole('button', { name: /analyzing request/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /analyzing/i })).toBeDisabled();
 
     rejectOrResolve({
       ok: false,
@@ -150,7 +164,7 @@ describe('BriefReady App', () => {
     });
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/AI provider API key is not configured/i);
-    expect(screen.queryByText(/executive summary/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /project summary/i })).not.toBeInTheDocument();
   });
 
   it('flags edited requirements as unverified edit interpretations while preserving original server evidence and syncing brief/deliverables', async () => {
@@ -164,7 +178,8 @@ describe('BriefReady App', () => {
     fireEvent.click(screen.getByRole('button', { name: /load sample request/i }));
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
-    expect(await screen.findByText(/executive summary/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /project summary/i })).toBeInTheDocument();
+    selectAnalysisTab('Requirements');
 
     // Edit requirement text -> original server VERIFIED quote & positions remain intact,
     // AND an explicit re-review warning + original text reference appear
@@ -174,32 +189,38 @@ describe('BriefReady App', () => {
     expect(screen.getByText('Edited — Re-review required')).toBeInTheDocument();
     expect(screen.getByText(/Original server-extracted text:/i)).toBeInTheDocument();
     expect(screen.getByText(/not been independently re-verified/i)).toBeInTheDocument();
-    expect(screen.getByText('VERIFIED')).toBeInTheDocument();
+    expect(screen.getByText('Source quote matched')).toBeInTheDocument();
 
     // Reclassify CONFIRMED -> UNCLEAR -> brief Confirmed Requirements & Functional Requirements sync automatically
     const classSelect = screen.getByLabelText('Classification for requirement 1');
     fireEvent.change(classSelect, { target: { value: 'UNCLEAR' } });
     expect(screen.getByText('Server: CONFIRMED')).toBeInTheDocument();
+    selectAnalysisTab('Project brief');
     expect(screen.getByLabelText(/4\. Confirmed Requirements/i)).toHaveValue('To be confirmed.');
     expect(screen.getByLabelText(/7\. Functional Requirements/i)).toHaveValue('To be confirmed.');
     expect(screen.getByLabelText(/5\. Unclear Requirements/i).value).toContain(
       'Patient appointment booking with SMS'
     );
+    selectAnalysisTab('Deliverables');
     expect(screen.getByLabelText('Deliverable status 1')).toHaveValue('To be confirmed');
 
     // Mark edit reviewed -> warning switches to reviewed state
+    selectAnalysisTab('Requirements');
     fireEvent.click(screen.getByRole('button', { name: /mark edit reviewed/i }));
     expect(screen.getByText('Edit Reviewed')).toBeInTheDocument();
 
     // Manually edit brief section, then remove requirement -> brief edit is preserved and flagged Outdated with Refresh button
+    selectAnalysisTab('Project brief');
     const unclearBriefBox = screen.getByLabelText(/5\. Unclear Requirements/i);
     fireEvent.change(unclearBriefBox, { target: { value: 'Custom reviewer note' } });
+    selectAnalysisTab('Requirements');
     fireEvent.click(screen.getAllByRole('button', { name: /remove requirement/i })[0]);
 
-    expect(unclearBriefBox).toHaveValue('Custom reviewer note');
+    selectAnalysisTab('Project brief');
+    expect(screen.getByLabelText(/5\. Unclear Requirements/i)).toHaveValue('Custom reviewer note');
     expect(screen.getByText('Outdated')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /refresh outdated sections/i }));
-    expect(unclearBriefBox.value).not.toContain('Custom reviewer note');
+    expect(screen.getByLabelText(/5\. Unclear Requirements/i).value).not.toContain('Custom reviewer note');
   });
 
   it('supports adding/toggling deliverables, copying results without Gemini calls, and full reset', async () => {
@@ -213,13 +234,14 @@ describe('BriefReady App', () => {
     fireEvent.click(screen.getByRole('button', { name: /load sample request/i }));
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
-    expect(await screen.findByText(/executive summary/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /project summary/i })).toBeInTheDocument();
     const analysisCallsBeforeEdits = globalThis.fetch.mock.calls.filter(([url]) =>
       String(url).includes('/api/analysis')
     );
     expect(analysisCallsBeforeEdits).toHaveLength(1);
 
     // Toggle deliverable completion, change status, and add a custom deliverable
+    selectAnalysisTab('Deliverables');
     const checkbox = screen.getByLabelText(/mark deliverable online appointment booking complete/i);
     fireEvent.click(checkbox);
     expect(checkbox).toBeChecked();
@@ -229,6 +251,7 @@ describe('BriefReady App', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: /add deliverable/i }));
     expect(screen.getByLabelText('Deliverable title 2')).toHaveValue('Deployment handoff guide');
+    selectAnalysisTab('Project brief');
     expect(screen.getByLabelText(/10\. Deliverables/i).value).toContain('Deployment handoff guide');
 
     // No extra Gemini requests triggered during edits
@@ -238,6 +261,8 @@ describe('BriefReady App', () => {
     expect(analysisCallsAfterEdits).toHaveLength(1);
 
     // Copy Project Brief & Copy Requirements
+    selectAnalysisTab('Overview');
+    fireEvent.click(screen.getByText('Copy', { exact: true }));
     fireEvent.click(screen.getByRole('button', { name: /copy requirements/i }));
     await waitFor(() => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
@@ -248,8 +273,8 @@ describe('BriefReady App', () => {
     fireEvent.click(screen.getByRole('button', { name: /new analysis/i }));
     expect(screen.getByRole('dialog', { name: /start a new analysis/i })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /start new analysis/i }));
-    expect(screen.queryByText(/executive summary/i)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/original client message/i)).toHaveValue('');
+    expect(screen.queryByRole('heading', { name: /project summary/i })).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/^(client request|paste the conversation)$/i)).toHaveValue('');
   });
 
   it('prevents Build a website from leaking into Technical Constraints and copies edited brief, questions, deliverables, and unverified quotes cleanly', async () => {
@@ -359,21 +384,26 @@ describe('BriefReady App', () => {
     });
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'Build a modern website quickly.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
-    expect(await screen.findByText(/9\. Technical Constraints/i)).toBeInTheDocument();
+    await screen.findByRole('heading', { name: /project summary/i });
+    selectAnalysisTab('Project brief');
+    expect(await screen.findByLabelText(/9\. Technical Constraints/i)).toBeInTheDocument();
 
     // Editing requirement wording keeping "website" keeps Technical Constraints & Functional Requirements as To be confirmed.
+    selectAnalysisTab('Requirements');
     fireEvent.change(screen.getByLabelText('Requirement description 1'), {
       target: { value: 'Website' },
     });
+    selectAnalysisTab('Project brief');
     expect(screen.getByLabelText(/9\. Technical Constraints/i)).toHaveValue('To be confirmed.');
     expect(screen.getByLabelText(/7\. Functional Requirements/i)).toHaveValue('To be confirmed.');
 
     // Edit question 1 via explicit Edit mode, remove question 2 (does not delete question 1), edit brief objective, edit deliverable title
+    selectAnalysisTab('Open questions');
     fireEvent.click(screen.getByRole('button', { name: 'Edit question 1' }));
     fireEvent.change(screen.getByLabelText('Clarification question 1'), {
       target: { value: 'What is your exact launch deadline date?' },
@@ -382,14 +412,18 @@ describe('BriefReady App', () => {
     expect(screen.getByLabelText('Clarification question 1')).toHaveValue('What is your exact launch deadline date?');
     expect(screen.queryByLabelText('Clarification question 2')).not.toBeInTheDocument();
 
+    selectAnalysisTab('Project brief');
     fireEvent.change(screen.getByLabelText(/2\. Project Objective/i), {
       target: { value: 'Launch a verified business website.' },
     });
+    selectAnalysisTab('Deliverables');
     fireEvent.change(screen.getByLabelText('Deliverable title 1'), {
       target: { value: 'Company Website' },
     });
 
     // Test every independent copy button reflects live edits and omits [null..null)
+    selectAnalysisTab('Overview');
+    fireEvent.click(screen.getByText('Copy', { exact: true }));
     fireEvent.click(screen.getByRole('button', { name: /copy project brief/i }));
     fireEvent.click(screen.getByRole('button', { name: /copy requirements/i }));
     fireEvent.click(screen.getByRole('button', { name: /copy questions/i }));
@@ -509,11 +543,13 @@ describe('BriefReady App', () => {
     });
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'Build a modern website quickly.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
+    await screen.findByRole('heading', { name: /project summary/i });
+    selectAnalysisTab('Project brief');
     const designBox = await screen.findByLabelText(/8\. Design & Non-Functional Requirements/i);
     const timelineBox = screen.getByLabelText(/Timeline and Milestones/i);
     expect(designBox.value).toContain('Modern design is unclear.');
@@ -522,14 +558,17 @@ describe('BriefReady App', () => {
     expect(timelineBox.value).not.toContain('Modern');
 
     // Trigger state sync by editing requirement text and confirm missingInformation does NOT duplicate Target users
+    selectAnalysisTab('Requirements');
     fireEvent.change(screen.getByLabelText('Requirement description 1'), {
       target: { value: 'Company website' },
     });
+    selectAnalysisTab('Project brief');
     const missingBoxValue = screen.getByLabelText(/6\. Missing Information/i).value;
     expect(missingBoxValue).toContain('Target audience and primary user goals');
     expect(missingBoxValue).not.toContain('Target users must be defined');
 
     // MISSING items render "NO QUOTE REQUIRED" instead of contradicting with "NOT APPLICABLE"
+    selectAnalysisTab('Requirements');
     expect(screen.queryByText('NOT APPLICABLE')).not.toBeInTheDocument();
     expect(screen.getByText('NO QUOTE REQUIRED')).toBeInTheDocument();
   });
@@ -609,12 +648,15 @@ describe('BriefReady App', () => {
     });
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'Develop a mobile application for students with attendance tracking.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
+    await screen.findByRole('heading', { name: /project summary/i });
+    selectAnalysisTab('Deliverables');
     expect(await screen.findByText('Confirmed Functional Capabilities Included:')).toBeInTheDocument();
+    selectAnalysisTab('Requirements');
     expect(screen.getByText('Primary Deliverable')).toBeInTheDocument();
     expect(screen.getAllByText('Target Audience').length).toBeGreaterThanOrEqual(1);
 
@@ -622,12 +664,13 @@ describe('BriefReady App', () => {
     fireEvent.change(screen.getByLabelText('Requirement description 3'), {
       target: { value: 'Daily attendance tracking' },
     });
+    selectAnalysisTab('Project brief');
     const functionalBox = screen.getByLabelText(/7\. Functional Requirements/i);
     expect(functionalBox.value).toContain('Daily attendance tracking');
     expect(functionalBox.value).not.toContain('Students');
   });
 
-  it('supports three-region navigation sidebar, mobile drawer, and contextual PropertiesPanel inspection across requirements, questions, and deliverables', async () => {
+  it('supports focused review tabs, source quote inspection, questions, and deliverables', async () => {
     const inspectorMock = {
       originalRequest: 'Develop a mobile application for students with attendance tracking.',
       requestedProjectType: 'AUTO_DETECT',
@@ -708,35 +751,38 @@ describe('BriefReady App', () => {
     });
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'Develop a mobile application for students with attendance tracking.' },
     });
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
-    expect(await screen.findByText('Analysis Overview')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /project summary/i })).toBeInTheDocument();
 
-    // Select requirement -> PropertiesPanel inspects Requirement #1 and ExecutiveSummaryPanel highlights UTF-16 span
+    // Inspect opens the original source and highlights the exact cited phrase.
+    selectAnalysisTab('Requirements');
     fireEvent.click(screen.getByLabelText('Inspect requirement 1'));
-    expect(screen.getByText('Requirement #1')).toBeInTheDocument();
-    expect(screen.getByText('Highlight [10..28)')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(document.getElementById('original-client-message')).toHaveProperty('open', true);
+      expect(document.querySelector('#original-client-message mark')).toHaveTextContent('mobile application');
+    });
 
-    // Select clarification question -> PropertiesPanel inspects Question #1 and display text updates cleanly from Inspector
-    fireEvent.click(screen.getByLabelText('Clarification question 1'));
-    expect(screen.getByText('Question #1')).toBeInTheDocument();
-    const inspectorQInput = screen.getByLabelText('Inspector clarification question');
-    fireEvent.change(inspectorQInput, { target: { value: 'Which Android and iOS versions are required?' } });
-    expect(screen.getByLabelText('Clarification question 1')).toHaveTextContent(
+    // Question details remain directly editable in the focused questions tab.
+    selectAnalysisTab('Open questions');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit question 1' }));
+    const clarificationInput = screen.getByLabelText('Clarification question 1');
+    fireEvent.change(clarificationInput, { target: { value: 'Which Android and iOS versions are required?' } });
+    expect(screen.getByLabelText('Clarification question 1')).toHaveValue(
       'Which Android and iOS versions are required?'
     );
 
     // Select deliverable -> PropertiesPanel shows Deliverable #1 and nested functional capabilities
-    fireEvent.click(screen.getByLabelText('Deliverable title 1'));
-    expect(screen.getByText('Deliverable #1')).toBeInTheDocument();
-    expect(screen.getByText('Nested Functional Capabilities')).toBeInTheDocument();
+    selectAnalysisTab('Deliverables');
+    expect(screen.getByText('Confirmed Functional Capabilities Included:')).toBeInTheDocument();
+    expect(screen.getByText('Attendance tracking')).toBeInTheDocument();
 
-    // Return to Overview via Sidebar -> clears selection back to Analysis Overview
-    fireEvent.click(screen.getByRole('button', { name: /^overview$/i }));
-    expect(screen.getByText('Analysis Overview')).toBeInTheDocument();
+    // Return to Overview through the local review tabs.
+    selectAnalysisTab('Overview');
+    expect(screen.getByRole('heading', { name: /project summary/i })).toBeInTheDocument();
 
     // Mobile nav drawer open & close
     fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
@@ -863,14 +909,17 @@ describe('BriefReady App', () => {
     });
 
     render(<App />);
-    fireEvent.change(screen.getByLabelText(/original client message/i), {
+    fireEvent.change(screen.getByLabelText(/^(client request|paste the conversation)$/i), {
       target: { value: 'hi i want a mobile website for cafe' },
     });
     fireEvent.click(screen.getByRole('button', { name: /analyze request/i }));
 
+    await screen.findByRole('tab', { name: /overview/i });
+    selectAnalysisTab('Requirements');
     expect(await screen.findByText('Business Context')).toBeInTheDocument();
 
     // Empty ambiguity state shows compact neutral strip instead of full empty panel
+    selectAnalysisTab('Open questions');
     expect(screen.getByText('No unclear expressions detected in this request.')).toBeInTheDocument();
     expect(screen.getByText('0 flagged')).toBeInTheDocument();
 
@@ -891,19 +940,22 @@ describe('BriefReady App', () => {
     });
 
     // Deliverables checklist does not turn BUSINESS_CONTEXT ("Cafe") into a deliverable or leak into Functional Requirements field
+    selectAnalysisTab('Deliverables');
     expect(screen.getByLabelText('Deliverable title 1')).toHaveValue('Mobile website');
     expect(screen.queryByLabelText('Deliverable title 2')).not.toBeInTheDocument();
+    selectAnalysisTab('Requirements');
     expect(screen.getByLabelText('Requirement description 2')).toHaveValue('Cafe');
+    selectAnalysisTab('Project brief');
     expect(screen.getByLabelText('7. Functional Requirements (Draft)')).toHaveValue('To be confirmed.');
 
-    // Sidebar section navigation uses smooth scrollTo with deterministic header offset
-    fireEvent.click(screen.getByRole('button', { name: /^project brief$/i }));
+    // Section navigation uses the review tabs and preserves the sticky header offset.
+    selectAnalysisTab('Project brief');
     expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
 
-    // Properties inspector can collapse and expand cleanly
-    fireEvent.click(screen.getByRole('button', { name: /collapse properties panel/i }));
-    expect(screen.getByRole('button', { name: /expand properties panel/i })).toBeInTheDocument();
+    // Properties inspector can expand and collapse without interrupting tab navigation.
     fireEvent.click(screen.getByRole('button', { name: /expand properties panel/i }));
     expect(screen.getByRole('button', { name: /collapse properties panel/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /collapse properties panel/i }));
+    expect(screen.getByRole('button', { name: /expand properties panel/i })).toBeInTheDocument();
   });
 });

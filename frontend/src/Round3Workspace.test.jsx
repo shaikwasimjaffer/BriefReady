@@ -1,7 +1,14 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import ExportAndIntegrationsModal from './components/ExportAndIntegrationsModal';
+import ProjectsDashboard from './components/ProjectsDashboard';
+import ClientReviewDashboardView from './components/ClientReviewDashboardView';
+import ClientReviewManagerModal from './components/ClientReviewManagerModal';
+import PublicReviewPage from './components/PublicReviewPage';
+import WorkspaceHeader from './components/WorkspaceHeader';
+import { apiRequest } from './api/httpClient';
+import { saveProjectSnapshotToIndexedDb } from './utils/projectIndexedDb';
 
 describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
   beforeEach(() => {
@@ -9,7 +16,7 @@ describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
     window.history.pushState({}, '', '/');
   });
 
-  it('supports Judge Demo login, multi-project dashboard, opening workspace, and version history', async () => {
+  it('opens Judge Demo in the workspace, then supports projects, opening a project, and version history', async () => {
     const projectSummary = {
       id: 'proj-1',
       title: 'Neighborhood Dental Clinic Booking Portal',
@@ -134,7 +141,7 @@ describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
           json: async () => ({ enabled: true, email: 'judge.demo@briefready.app', password: 'demo' }),
         };
       }
-      if (path.endsWith('/api/auth/demo-login') && method === 'POST') {
+      if (path.endsWith('/api/auth/login') && method === 'POST') {
         return {
           ok: true,
           status: 200,
@@ -155,18 +162,41 @@ describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
 
     render(<App />);
 
-    const demoButtons = await screen.findAllByRole('button', { name: /try judge demo/i });
-    fireEvent.click(demoButtons[0]);
+    const demoButton = await screen.findByRole('button', { name: /try judge demo/i });
+    fireEvent.click(demoButton);
+
+    const authDialog = await screen.findByRole('dialog', { name: /judge demo access/i });
+    expect(within(authDialog).getByText('judge.demo@briefready.app')).toBeInTheDocument();
+    expect(within(authDialog).getByText('demo', { exact: true })).toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith('/api/auth/login'))).toBe(false);
+    expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith('/api/auth/demo-login'))).toBe(false);
+
+    fireEvent.click(within(authDialog).getByRole('button', { name: /fill sign-in fields/i }));
+    expect(within(authDialog).getByLabelText(/email address/i)).toHaveValue('judge.demo@briefready.app');
+    expect(within(authDialog).getByLabelText(/^password/i)).toHaveValue('demo');
+    fireEvent.submit(authDialog.querySelector('form'));
+
+    // Credentials are only used after an explicit sign-in submit; the request workspace is the landing view.
+    expect(await screen.findByRole('button', { name: /analyze request/i })).toBeInTheDocument();
+    const loginCall = globalThis.fetch.mock.calls.find(([url]) => String(url).endsWith('/api/auth/login'));
+    expect(loginCall).toBeDefined();
+    expect(JSON.parse(loginCall[1].body)).toEqual({ email: 'judge.demo@briefready.app', password: 'demo' });
+    const globalNavigation = screen.getByRole('navigation', { name: /workspace navigation/i });
+    fireEvent.click(within(globalNavigation).getByRole('button', { name: /projects/i }));
 
     expect(await screen.findByText('Neighborhood Dental Clinic Booking Portal')).toBeInTheDocument();
     expect(screen.getByText(/Approved 1 \/ Changes 1/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /open workspace/i }));
+    await screen.findByRole('tab', { name: /overview/i });
+    fireEvent.click(screen.getByRole('tab', { name: /requirements/i }));
     expect((await screen.findAllByText('Online booking')).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByRole('button', { name: /versions/i }));
-    expect(await screen.findByText(/Version History/i)).toBeInTheDocument();
-    expect(screen.getByText('Initial extraction')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('More', { exact: true }));
+    fireEvent.click(screen.getByRole('button', { name: /version history/i }));
+    const historyDialog = (await screen.findAllByRole('dialog', { name: /version history/i }))[0];
+    expect(within(historyDialog).getByText(/Version History/i)).toBeInTheDocument();
+    expect(within(historyDialog).getByText('Initial extraction')).toBeInTheDocument();
   });
 
   it('renders unauthenticated client review portal at /review/:token and submits decisions and answers', async () => {
@@ -344,5 +374,298 @@ describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
     fireEvent.click(screen.getByRole('button', { name: /save encrypted connection/i }));
 
     expect(await screen.findByText(/Saved encrypted JIRA connection/i)).toBeInTheDocument();
+  });
+
+  it('prevents empty project renames and disables duplicate Save clicks while persisting', async () => {
+    const onUpdateMeta = vi.fn().mockResolvedValue({});
+    render(
+      <ProjectsDashboard
+        user={{ id: 'u1', name: 'Tester', demo: false }}
+        projects={[
+          {
+            id: 'proj-99',
+            title: 'Client Portal',
+            clientName: 'Northstar',
+            status: 'ACTIVE',
+            resolvedProjectType: 'Website / Web Application',
+            currentVersionNumber: 1,
+            confirmedCount: 2,
+            unclearCount: 0,
+            missingCount: 0,
+            updatedAt: '2026-12-13T10:00:00Z',
+          },
+        ]}
+        isLoading={false}
+        onOpenProject={() => {}}
+        onCreateNewAnalysis={() => {}}
+        onUpdateProjectMeta={onUpdateMeta}
+        onDeleteProject={() => {}}
+        onOpenReviewDashboard={() => {}}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /edit details for client portal/i }));
+    const titleInput = screen.getByDisplayValue('Client Portal');
+    fireEvent.change(titleInput, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /save info/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/enter a project title before saving/i);
+    expect(onUpdateMeta).not.toHaveBeenCalled();
+
+    const onSaveProject = vi.fn();
+    render(
+      <WorkspaceHeader
+        viewMode="workspace"
+        analysis={{ resolvedProjectType: 'Website / Web Application' }}
+        activeProject={{ id: 'proj-99', title: 'Client Portal', currentVersionNumber: 1 }}
+        onSaveProject={onSaveProject}
+        isSavingProject
+      />
+    );
+    const savingBtn = screen.getByRole('button', { name: /saving/i });
+    expect(savingBtn).toBeDisabled();
+    fireEvent.click(savingBtn);
+    expect(onSaveProject).not.toHaveBeenCalled();
+  });
+
+  it('uses explicit connection id when testing non-selected integration and enables editReviewed export + dashboard answers', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init = {}) => {
+      const path = typeof url === 'string' ? url : url.toString();
+      if (path.endsWith('/api/auth/csrf')) {
+        return { ok: true, status: 200, json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 't1' }) };
+      }
+      if (path === '/api/integrations' && (!init.method || init.method === 'GET')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => [
+            { id: 'conn-1', provider: 'JIRA', displayName: 'Jira Team A', siteUrl: 'https://a.atlassian.net', secretHint: '****1111' },
+            { id: 'conn-2', provider: 'LINEAR', displayName: 'Linear Team B', secretHint: '****2222' },
+          ],
+        };
+      }
+      if (path.endsWith('/api/projects/proj-1/integrations/mappings')) {
+        return { ok: true, status: 200, json: async () => [] };
+      }
+      if (path === '/api/integrations/conn-2/test') {
+        return { ok: true, status: 200, json: async () => ({ ok: true, provider: 'LINEAR', accountIdentity: 'Beta', targetCount: 1, message: 'Connected Linear Team B' }) };
+      }
+      if (path === '/api/integrations/conn-2/targets') {
+        return { ok: true, status: 200, json: async () => [{ id: 't1', key: 'LIN-B', name: 'Beta Engineering' }] };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+
+    render(
+      <ExportAndIntegrationsModal
+        open
+        initialTab="integrations"
+        onClose={() => {}}
+        project={{ id: 'proj-1', title: 'Portal', currentVersionNumber: 1 }}
+        analysis={{
+          requirements: [
+            {
+              requirement: 'Human reviewed confirmed spec',
+              classification: 'CONFIRMED',
+              editReviewed: true,
+              sourceEvidence: { verificationStatus: 'UNVERIFIED' },
+            },
+          ],
+        }}
+      />
+    );
+
+    const reqCheckbox = await screen.findByRole('checkbox');
+    expect(reqCheckbox).toBeEnabled();
+
+    const testButtons = await screen.findAllByRole('button', { name: /test & load targets/i });
+    expect(testButtons).toHaveLength(2);
+    fireEvent.click(testButtons[1]);
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/integrations/conn-2/test', expect.objectContaining({ method: 'POST' }));
+    });
+    expect(await screen.findByText(/Connected Linear Team B/i)).toBeInTheDocument();
+
+    render(
+      <ClientReviewDashboardView
+        dashboard={{
+          approvedCount: 1,
+          changesRequestedCount: 0,
+          rejectedCount: 0,
+          pendingCount: 0,
+          totalQuestionAnswers: 1,
+          totalComments: 0,
+          reviews: [
+            {
+              id: 'rev-1',
+              projectId: 'proj-1',
+              projectTitle: 'Portal',
+              label: 'Round 1',
+              versionNumber: 1,
+              active: true,
+              approvedCount: 1,
+              changesRequestedCount: 0,
+              rejectedCount: 0,
+              pendingCount: 0,
+            },
+          ],
+        }}
+        isLoading={false}
+        onRefresh={vi.fn()}
+        onOpenProject={vi.fn()}
+        onGetReviewDetail={vi.fn().mockResolvedValue({
+          summary: { projectTitle: 'Portal', label: 'Round 1', versionNumber: 1 },
+          requirements: [],
+          questions: [{ questionId: 'q-1', question: 'Expected launch date?', answerText: 'Next month', responderName: 'Client' }],
+          comments: [],
+        })}
+        onAddDeveloperComment={vi.fn()}
+        onRevokeReview={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /inspect feedback/i }));
+    expect(await screen.findByText(/Expected launch date\?/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Next month/i)).toBeInTheDocument();
+  });
+
+  it('retries idempotent GET once on transient 503 but never retries mutating POST', async () => {
+    document.cookie = 'XSRF-TOKEN=test-csrf-token';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ message: 'Starting up' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 'UP' }) })
+      .mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ message: 'Provider busy' }) });
+    globalThis.fetch = fetchMock;
+
+    const health = await apiRequest('/api/health');
+    expect(health.status).toBe('UP');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await expect(apiRequest('/api/analyze', { method: 'POST', body: { rawText: 'Build website' } })).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('validates review link expiry bounds and rejects whitespace-only public review comments', async () => {
+    const onCreateReview = vi.fn();
+    render(
+      <ClientReviewManagerModal
+        open
+        onClose={() => {}}
+        project={{ id: 'proj-1', title: 'Portal', currentVersionNumber: 1 }}
+        reviews={[]}
+        onRefreshReviews={vi.fn()}
+        onCreateReview={onCreateReview}
+        onRevokeReview={vi.fn()}
+        onGetReviewDetail={vi.fn()}
+        onAddDeveloperComment={vi.fn()}
+      />
+    );
+
+    const expiryInput = screen.getByRole('spinbutton');
+    fireEvent.change(expiryInput, { target: { value: '0' } });
+    fireEvent.submit(screen.getByRole('button', { name: /generate secret share link/i }).closest('form'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/between 1 and 365 days/i);
+    expect(onCreateReview).not.toHaveBeenCalled();
+
+    globalThis.fetch = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        projectTitle: 'Portal',
+        reviewLabel: 'Client Sign-off',
+        versionNumber: 1,
+        projectOverview: 'Overview',
+        projectObjective: 'Objective',
+        requirements: [],
+        clarificationQuestions: [],
+        comments: [],
+        allowRequirementDecisions: true,
+        allowQuestionAnswers: true,
+        allowComments: true,
+      }),
+    }));
+
+    render(<PublicReviewPage token="tok-1" onGoHome={() => {}} />);
+    const nameInput = await screen.findByLabelText(/your name/i);
+    fireEvent.change(nameInput, { target: { value: 'Client Owner' } });
+    fireEvent.change(screen.getByPlaceholderText(/add a comment or question/i), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /post comment/i }));
+    expect(await screen.findByText(/enter a comment message before posting/i)).toBeInTheDocument();
+  });
+
+  it('rejects loudly when IndexedDB throws synchronous QuotaExceededError inside readwrite callback', async () => {
+    const abortMock = vi.fn();
+    const fakeStore = {
+      get: () => {
+        const req = {};
+        setTimeout(() => req.onsuccess && req.onsuccess(), 0);
+        return req;
+      },
+      put: () => {
+        throw new DOMException('Simulated quota overflow', 'QuotaExceededError');
+      },
+    };
+    const fakeTx = {
+      objectStore: () => fakeStore,
+      abort: abortMock,
+    };
+    const fakeDb = {
+      objectStoreNames: { contains: () => true },
+      transaction: () => fakeTx,
+    };
+    vi.stubGlobal('indexedDB', {
+      open: () => {
+        const req = {};
+        setTimeout(() => {
+          req.result = fakeDb;
+          req.onsuccess && req.onsuccess();
+        }, 0);
+        return req;
+      },
+    });
+
+    await expect(
+      saveProjectSnapshotToIndexedDb('user:test', {
+        project: { id: 'p-1', title: 'Test' },
+        versions: [],
+        currentVersion: null,
+      })
+    ).rejects.toThrow(/quota is full/i);
+    expect(abortMock).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it('opens Judge Demo credentials in a visible access dialog without offering one-click login', async () => {
+    globalThis.fetch = vi.fn(async (url) => {
+      const path = String(url);
+      if (path === '/api/auth/demo-config') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            enabled: true,
+            email: 'judge.demo@briefready.app',
+            password: 'DemoPassword!1',
+          }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ authenticated: false }) };
+    });
+
+    render(<App />);
+    const demoButton = await screen.findByRole('button', { name: /try judge demo/i });
+    expect(demoButton).toBeInTheDocument();
+    expect(screen.queryByText(/evaluating briefready\?/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/how briefready works/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('judge.demo@briefready.app')).not.toBeInTheDocument();
+    fireEvent.click(demoButton);
+    const dialog = await screen.findByRole('dialog', { name: /judge demo access/i });
+    expect(within(dialog).getByText('judge.demo@briefready.app')).toBeInTheDocument();
+    expect(within(dialog).getByText('DemoPassword!1')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: /try judge demo/i })).not.toBeInTheDocument();
+    expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith('/api/auth/demo-login'))).toBe(false);
   });
 });

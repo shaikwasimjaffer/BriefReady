@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
@@ -40,6 +41,7 @@ public class IntegrationService {
     private final PayloadSerializationService serializationService;
     private final IntegrationCryptoService cryptoService;
     private final PmProviderClient providerClient;
+    private final ConcurrentHashMap<UUID, Object> projectExportLocks = new ConcurrentHashMap<>();
 
     public IntegrationService(
         IntegrationConnectionRepository connectionRepository,
@@ -67,10 +69,9 @@ public class IntegrationService {
     }
 
     public IntegrationConnectionDto createConnection(UUID ownerUserId, CreateIntegrationRequest request) {
+        String normalizedSiteUrl = null;
         if (request.provider() == IntegrationProvider.JIRA) {
-            if (request.siteUrl() == null || request.siteUrl().isBlank()) {
-                throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Jira Cloud site URL is required.");
-            }
+            normalizedSiteUrl = HttpPmProviderClient.sanitizeAndValidateSiteUrl(request.siteUrl());
             if (request.accountEmail() == null || request.accountEmail().isBlank()) {
                 throw new AiAnalysisException(HttpStatus.BAD_REQUEST, "Jira Cloud account email is required.");
             }
@@ -80,7 +81,7 @@ public class IntegrationService {
         entity.setOwnerUserId(ownerUserId);
         entity.setProvider(request.provider().name());
         entity.setDisplayName(request.displayName().trim());
-        entity.setSiteUrl(request.siteUrl() != null && !request.siteUrl().isBlank() ? request.siteUrl().trim().replaceAll("/+$", "") : null);
+        entity.setSiteUrl(normalizedSiteUrl);
         entity.setAccountEmail(request.accountEmail() != null && !request.accountEmail().isBlank() ? request.accountEmail().trim() : null);
         entity.setEncryptedSecretBlob(encrypted);
         entity.setSecretHint(cryptoService.maskHint(request.apiToken()));
@@ -155,86 +156,92 @@ public class IntegrationService {
         int skippedInvalid = 0;
         int failed = 0;
 
-        for (String rawKey : request.requirementKeys().stream().distinct().toList()) {
-            String key = rawKey == null ? "" : rawKey.trim();
-            RequirementStateItem req = reqByKey.get(key);
-            if (req == null) {
-                skippedInvalid++;
-                results.add(new ExportIssueResultItem(key, key, "SKIPPED_INVALID", null, null, "Requirement not found in project version v" + targetVersionNumber + "."));
-                continue;
-            }
-            if (!isEligibleForExport(req)) {
-                skippedInvalid++;
-                results.add(new ExportIssueResultItem(
-                    key,
-                    req.requirement(),
-                    "SKIPPED_UNCONFIRMED",
-                    null,
-                    null,
-                    "Only CONFIRMED and evidence-verified (or human-reviewed) requirements can be exported to PM trackers."
-                ));
-                continue;
-            }
+        Object exportLock = projectExportLocks.computeIfAbsent(project.getId(), ignored -> new Object());
+        synchronized (exportLock) {
+            for (String rawKey : request.requirementKeys().stream().distinct().toList()) {
+                String key = rawKey == null ? "" : rawKey.trim();
+                RequirementStateItem req = reqByKey.get(key);
+                if (req == null) {
+                    skippedInvalid++;
+                    results.add(new ExportIssueResultItem(key, key, "SKIPPED_INVALID", null, null, "Requirement not found in project version v" + targetVersionNumber + "."));
+                    continue;
+                }
+                if (!isEligibleForExport(req)) {
+                    skippedInvalid++;
+                    results.add(new ExportIssueResultItem(
+                        key,
+                        req.requirement(),
+                        "SKIPPED_UNCONFIRMED",
+                        null,
+                        null,
+                        "Only CONFIRMED and evidence-verified (or human-reviewed) requirements can be exported to PM trackers."
+                    ));
+                    continue;
+                }
 
-            Optional<ExternalIssueMappingEntity> existing = mappingRepository
-                .findExistingMapping(
-                    project.getId(),
-                    provider.name(),
-                    targetKey,
-                    key
-                );
-            if (existing.isPresent()) {
-                alreadyExported++;
-                ExternalIssueMappingEntity map = existing.get();
-                results.add(new ExportIssueResultItem(
-                    key,
-                    req.requirement(),
-                    "ALREADY_EXPORTED",
-                    map.getExternalIssueKey(),
-                    map.getExternalIssueUrl(),
-                    "Skipped duplicate creation; previously exported as " + map.getExternalIssueKey() + "."
-                ));
-                continue;
-            }
+                Optional<ExternalIssueMappingEntity> existing = mappingRepository
+                    .findExistingMapping(
+                        project.getId(),
+                        provider.name(),
+                        targetKey,
+                        key
+                    );
+                if (existing.isPresent()) {
+                    alreadyExported++;
+                    ExternalIssueMappingEntity map = existing.get();
+                    results.add(new ExportIssueResultItem(
+                        key,
+                        req.requirement(),
+                        "ALREADY_EXPORTED",
+                        map.getExternalIssueKey(),
+                        map.getExternalIssueUrl(),
+                        "Skipped duplicate creation; previously exported as " + map.getExternalIssueKey() + "."
+                    ));
+                    continue;
+                }
 
-            String summary = req.requirement();
-            String description = buildIssueDescription(project, version, req);
-            try {
-                PmProviderClient.CreatedRemoteIssue remote = providerClient.createIssue(
-                    provider,
-                    conn.getSiteUrl(),
-                    conn.getAccountEmail(),
-                    secretToken,
-                    targetKey,
-                    request.issueType(),
-                    summary,
-                    description
-                );
+                String summary = req.requirement();
+                String description = buildIssueDescription(project, version, req);
+                try {
+                    PmProviderClient.CreatedRemoteIssue remote = providerClient.createIssue(
+                        provider,
+                        conn.getSiteUrl(),
+                        conn.getAccountEmail(),
+                        secretToken,
+                        targetKey,
+                        request.issueType(),
+                        summary,
+                        description
+                    );
 
-                ExternalIssueMappingEntity mapping = new ExternalIssueMappingEntity();
-                mapping.setProjectId(project.getId());
-                mapping.setProjectVersionId(version.getId());
-                mapping.setIntegrationConnectionId(conn.getId());
-                mapping.setProvider(provider.name());
-                mapping.setRequirementKey(key);
-                mapping.setExternalProjectOrTeamKey(targetKey);
-                mapping.setExternalIssueId(remote.id());
-                mapping.setExternalIssueKey(remote.key());
-                mapping.setExternalIssueUrl(remote.url());
-                mappingRepository.save(mapping);
+                    ExternalIssueMappingEntity mapping = new ExternalIssueMappingEntity();
+                    mapping.setProjectId(project.getId());
+                    mapping.setProjectVersionId(version.getId());
+                    mapping.setIntegrationConnectionId(conn.getId());
+                    mapping.setProvider(provider.name());
+                    mapping.setRequirementKey(key);
+                    mapping.setExternalProjectOrTeamKey(targetKey);
+                    mapping.setExternalIssueId(remote.id());
+                    mapping.setExternalIssueKey(remote.key());
+                    mapping.setExternalIssueUrl(remote.url());
+                    mappingRepository.save(mapping);
 
-                created++;
-                results.add(new ExportIssueResultItem(
-                    key,
-                    req.requirement(),
-                    "CREATED",
-                    remote.key(),
-                    remote.url(),
-                    "Created external issue " + remote.key() + "."
-                ));
-            } catch (AiAnalysisException ex) {
-                failed++;
-                results.add(new ExportIssueResultItem(key, req.requirement(), "FAILED", null, null, ex.getMessage()));
+                    created++;
+                    results.add(new ExportIssueResultItem(
+                        key,
+                        req.requirement(),
+                        "CREATED",
+                        remote.key(),
+                        remote.url(),
+                        "Created external issue " + remote.key() + "."
+                    ));
+                } catch (AiAnalysisException ex) {
+                    failed++;
+                    String msg = ex.getMessage() != null && ex.getMessage().toLowerCase().contains("timed out")
+                        ? "Upstream request timed out — verify in Jira/Linear before retrying to avoid duplicate creation."
+                        : ex.getMessage();
+                    results.add(new ExportIssueResultItem(key, req.requirement(), "FAILED", null, null, msg));
+                }
             }
         }
 

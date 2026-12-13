@@ -6,7 +6,7 @@ import { useLayoutEffect, useRef } from 'react';
  */
 export default function AutoResizeTextarea({
   minRows = 2,
-  maxHeightPx = 420,
+  maxHeightPx = 1600,
   value,
   onChange,
   className = '',

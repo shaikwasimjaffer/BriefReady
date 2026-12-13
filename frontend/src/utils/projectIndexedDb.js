@@ -29,41 +29,102 @@ function openWorkspaceDb() {
   });
 }
 
+function sanitizeScopeRecord(key, candidate) {
+  if (!candidate || typeof candidate !== 'object' || typeof candidate.projects !== 'object' || candidate.projects === null) {
+    return { scopeKey: key, projects: {} };
+  }
+  const cleanProjects = {};
+  for (const [id, entry] of Object.entries(candidate.projects)) {
+    if (entry && typeof entry === 'object' && entry.project && typeof entry.project === 'object') {
+      cleanProjects[id] = entry;
+    }
+  }
+  return { scopeKey: key, projects: cleanProjects };
+}
+
 async function readScopeRecord(scopeKey) {
   const key = scopeKey || 'default';
   const db = await openWorkspaceDb();
   if (!db) {
-    return memoryFallback.get(key) || { scopeKey: key, projects: {} };
+    return sanitizeScopeRecord(key, memoryFallback.get(key));
   }
   return new Promise((resolve) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
       const req = store.get(key);
-      req.onsuccess = () => resolve(req.result || { scopeKey: key, projects: {} });
-      req.onerror = () => resolve({ scopeKey: key, projects: {} });
+      req.onsuccess = () => resolve(sanitizeScopeRecord(key, req.result));
+      req.onerror = () => resolve(sanitizeScopeRecord(key, memoryFallback.get(key)));
     } catch {
-      resolve({ scopeKey: key, projects: {} });
+      resolve(sanitizeScopeRecord(key, memoryFallback.get(key)));
     }
   });
 }
 
-async function writeScopeRecord(record) {
-  const key = record?.scopeKey || 'default';
-  memoryFallback.set(key, record);
+async function updateScopeRecord(scopeKey, mutator) {
+  const key = scopeKey || 'default';
   const db = await openWorkspaceDb();
   if (!db) {
-    return;
+    const current = sanitizeScopeRecord(key, memoryFallback.get(key));
+    const cloned = { scopeKey: key, projects: { ...current.projects } };
+    mutator(cloned);
+    memoryFallback.set(key, cloned);
+    return cloned;
   }
-  await new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
-      store.put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
+      const getReq = store.get(key);
+      let nextRecord = null;
+      let settled = false;
+      const failOnce = (message) => {
+        if (settled) return;
+        settled = true;
+        reject(new Error(message));
+      };
+      getReq.onsuccess = () => {
+        try {
+          const current = sanitizeScopeRecord(key, getReq.result);
+          nextRecord = { scopeKey: key, projects: { ...current.projects } };
+          mutator(nextRecord);
+          store.put(nextRecord);
+        } catch (innerErr) {
+          try {
+            tx.abort();
+          } catch {
+            // ignore abort error cleanly
+          }
+          const msg =
+            innerErr?.name === 'QuotaExceededError'
+              ? 'Browser storage quota is full. Delete old browser projects or free disk space before saving.'
+              : innerErr?.message || 'Failed to write project snapshot to browser storage.';
+          failOnce(msg);
+        }
+      };
+      getReq.onerror = () => {
+        failOnce('Browser storage (IndexedDB) read failed before saving.');
+      };
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        if (nextRecord) {
+          memoryFallback.set(key, nextRecord);
+        }
+        resolve(nextRecord);
+      };
+      tx.onerror = () => {
+        const errName = tx.error?.name || '';
+        const msg = errName === 'QuotaExceededError'
+          ? 'Browser storage quota is full. Delete old browser projects or free disk space before saving.'
+          : 'Browser storage (IndexedDB) could not commit this save transaction.';
+        failOnce(msg);
+      };
+      tx.onabort = () => {
+        failOnce('Browser storage transaction was aborted before committing.');
+      };
+    } catch (err) {
+      reject(new Error(err?.message || 'Failed to write project snapshot to browser storage.'));
     }
   });
 }
@@ -75,60 +136,66 @@ export function buildScopeKey(user) {
 
 export async function saveProjectSnapshotToIndexedDb(scopeKey, detail) {
   if (!detail?.project?.id) return;
-  const record = await readScopeRecord(scopeKey);
-  const existing = record.projects[detail.project.id] || {
-    project: detail.project,
-    versions: [],
-    versionDetails: {},
-  };
+  await updateScopeRecord(scopeKey, (record) => {
+    const existing = record.projects[detail.project.id] || {
+      project: detail.project,
+      versions: [],
+      versionDetails: {},
+    };
 
-  const versionDetails = { ...(existing.versionDetails || {}) };
-  if (detail.currentVersion?.versionNumber) {
-    versionDetails[String(detail.currentVersion.versionNumber)] = detail.currentVersion;
-  }
+    const versionDetails = { ...(existing.versionDetails || {}) };
+    if (detail.currentVersion?.versionNumber) {
+      versionDetails[String(detail.currentVersion.versionNumber)] = detail.currentVersion;
+    }
 
-  record.projects[detail.project.id] = {
-    project: detail.project,
-    currentVersion: detail.currentVersion || existing.currentVersion || null,
-    versions: Array.isArray(detail.versions) ? detail.versions : existing.versions,
-    versionDetails,
-    savedAt: new Date().toISOString(),
-  };
-  await writeScopeRecord(record);
+    record.projects[detail.project.id] = {
+      project: detail.project,
+      currentVersion: detail.currentVersion || existing.currentVersion || null,
+      versions: Array.isArray(detail.versions) ? detail.versions : existing.versions,
+      versionDetails,
+      savedAt: new Date().toISOString(),
+    };
+  });
 }
 
 export async function saveVersionDetailToIndexedDb(scopeKey, projectId, versionDetail) {
   if (!projectId || !versionDetail?.versionNumber) return;
-  const record = await readScopeRecord(scopeKey);
-  const existing = record.projects[projectId];
-  if (!existing) return;
-  existing.versionDetails = {
-    ...(existing.versionDetails || {}),
-    [String(versionDetail.versionNumber)]: versionDetail,
-  };
-  await writeScopeRecord(record);
+  await updateScopeRecord(scopeKey, (record) => {
+    const existing = record.projects[projectId];
+    if (!existing) return;
+    record.projects[projectId] = {
+      ...existing,
+      versionDetails: {
+        ...(existing.versionDetails || {}),
+        [String(versionDetail.versionNumber)]: versionDetail,
+      },
+    };
+  });
 }
 
 export async function updateProjectMetaInIndexedDb(scopeKey, projectSummary) {
   if (!projectSummary?.id) return;
-  const record = await readScopeRecord(scopeKey);
-  if (record.projects[projectSummary.id]) {
-    record.projects[projectSummary.id].project = projectSummary;
-    await writeScopeRecord(record);
-  }
+  await updateScopeRecord(scopeKey, (record) => {
+    if (record.projects[projectSummary.id]) {
+      record.projects[projectSummary.id] = {
+        ...record.projects[projectSummary.id],
+        project: projectSummary,
+      };
+    }
+  });
 }
 
 export async function deleteProjectFromIndexedDb(scopeKey, projectId) {
   if (!projectId) return;
-  const record = await readScopeRecord(scopeKey);
-  if (record.projects[projectId]) {
+  await updateScopeRecord(scopeKey, (record) => {
     delete record.projects[projectId];
-    await writeScopeRecord(record);
-  }
+  });
 }
 
 export async function clearScopeIndexedDb(scopeKey) {
-  await writeScopeRecord({ scopeKey: scopeKey || 'default', projects: {} });
+  await updateScopeRecord(scopeKey, (record) => {
+    record.projects = {};
+  });
 }
 
 export async function listProjectsMergedFromIndexedDb(scopeKey, serverProjects = []) {

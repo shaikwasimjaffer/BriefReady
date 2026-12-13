@@ -216,7 +216,7 @@ public class ClientCollaborationService {
         return toSummary(review, project, version);
     }
 
-    public ReviewCommentDto addDeveloperComment(
+    public synchronized ReviewCommentDto addDeveloperComment(
         UUID ownerUserId,
         String developerName,
         UUID reviewId,
@@ -228,14 +228,23 @@ public class ClientCollaborationService {
         ProjectVersionPayload payload = serializationService.deserialize(version.getAnalysisPayloadJson());
         validateCommentTargets(payload, request.requirementKey(), request.questionId());
 
+        String normalizedAuthor = developerName != null && !developerName.isBlank() ? developerName.trim() : "Developer";
+        String normalizedBody = request.body().trim();
+        ReviewCommentEntity recentDup = findRecentDuplicateComment(
+            review.getId(), "DEVELOPER", normalizedAuthor, normalizedBody
+        );
+        if (recentDup != null) {
+            return toCommentDto(recentDup);
+        }
+
         ReviewCommentEntity comment = new ReviewCommentEntity();
         comment.setClientReviewId(review.getId());
         comment.setProjectVersionId(version.getId());
         comment.setRequirementKey(trimOrNull(request.requirementKey()));
         comment.setQuestionId(trimOrNull(request.questionId()));
         comment.setAuthorType("DEVELOPER");
-        comment.setAuthorName(developerName != null && !developerName.isBlank() ? developerName.trim() : "Developer");
-        comment.setBody(request.body().trim());
+        comment.setAuthorName(normalizedAuthor);
+        comment.setBody(normalizedBody);
         comment = commentRepository.save(comment);
         return toCommentDto(comment);
     }
@@ -251,7 +260,7 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    public PublicReviewSnapshotResponse submitRequirementDecision(String rawToken, RequirementDecisionRequest request) {
+    public synchronized PublicReviewSnapshotResponse submitRequirementDecision(String rawToken, RequirementDecisionRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowRequirementDecisions()) {
             throw new AiAnalysisException(HttpStatus.FORBIDDEN, "Requirement approvals are disabled for this review link.");
@@ -291,7 +300,7 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    public PublicReviewSnapshotResponse submitQuestionAnswer(String rawToken, QuestionAnswerRequest request) {
+    public synchronized PublicReviewSnapshotResponse submitQuestionAnswer(String rawToken, QuestionAnswerRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowQuestionAnswers()) {
             throw new AiAnalysisException(HttpStatus.FORBIDDEN, "Clarification responses are disabled for this review link.");
@@ -327,7 +336,7 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    public PublicReviewSnapshotResponse submitClientComment(String rawToken, ReviewCommentRequest request) {
+    public synchronized PublicReviewSnapshotResponse submitClientComment(String rawToken, ReviewCommentRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowComments()) {
             throw new AiAnalysisException(HttpStatus.FORBIDDEN, "Comments are disabled for this review link.");
@@ -342,17 +351,45 @@ public class ClientCollaborationService {
         ProjectVersionPayload payload = serializationService.deserialize(version.getAnalysisPayloadJson());
         validateCommentTargets(payload, request.requirementKey(), request.questionId());
 
+        String normalizedAuthor = request.authorName().trim();
+        String normalizedBody = request.body().trim();
+        if (findRecentDuplicateComment(review.getId(), "CLIENT", normalizedAuthor, normalizedBody) != null) {
+            return buildSnapshot(review, project, version);
+        }
+
         ReviewCommentEntity comment = new ReviewCommentEntity();
         comment.setClientReviewId(review.getId());
         comment.setProjectVersionId(version.getId());
         comment.setRequirementKey(trimOrNull(request.requirementKey()));
         comment.setQuestionId(trimOrNull(request.questionId()));
         comment.setAuthorType("CLIENT");
-        comment.setAuthorName(request.authorName().trim());
-        comment.setBody(request.body().trim());
+        comment.setAuthorName(normalizedAuthor);
+        comment.setBody(normalizedBody);
         commentRepository.save(comment);
 
         return buildSnapshot(review, project, version);
+    }
+
+    private ReviewCommentEntity findRecentDuplicateComment(
+        UUID reviewId,
+        String authorType,
+        String authorName,
+        String body
+    ) {
+        Instant cutoff = Instant.now().minusSeconds(5);
+        List<ReviewCommentEntity> existing = commentRepository.findByClientReviewIdOrderByCreatedAtAsc(reviewId);
+        for (int i = existing.size() - 1; i >= 0; i--) {
+            ReviewCommentEntity item = existing.get(i);
+            if (item.getCreatedAt() != null && item.getCreatedAt().isBefore(cutoff)) {
+                break;
+            }
+            if (authorType.equals(item.getAuthorType())
+                && authorName.equals(item.getAuthorName())
+                && body.equals(item.getBody())) {
+                return item;
+            }
+        }
+        return null;
     }
 
     public static String requirementKeyAt(int index) {

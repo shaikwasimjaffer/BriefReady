@@ -10,14 +10,16 @@ export const PROJECT_TYPE_OPTIONS = [
 ];
 
 export const SAMPLE_CLIENT_REQUEST =
-  'Hi! We need a modern website built quickly for our neighborhood dental clinic. ' +
-  'Patients should be able to book appointments online and see our services and team. ' +
-  'It needs to be mobile-friendly and easy to use. Let me know what you need from us!';
+  'Hi! We need a modern website for our neighborhood dental clinic.\n\n' +
+  'Patients should be able to book appointments online and learn about our services and team.\n\n' +
+  'It should work well on mobile and feel easy to use. Let me know what you need from us!';
 
 /**
  * Submits the exact client request (unmodified) to POST /api/analysis.
  */
 export async function analyzeRequest({ rawText, projectType }) {
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 60000) : null;
   let response;
   try {
     response = await fetch(buildApiUrl('/api/analysis'), {
@@ -27,12 +29,22 @@ export async function analyzeRequest({ rawText, projectType }) {
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
+      signal: controller?.signal,
       body: JSON.stringify({ rawText, projectType }),
     });
-  } catch {
+  } catch (networkErr) {
+    if (networkErr?.name === 'AbortError') {
+      throw new Error(
+        'Analysis timed out waiting for the server response. Your original request is preserved; please try again.',
+        { cause: networkErr }
+      );
+    }
     throw new Error(
-      'Unable to reach the BriefReady backend server. Check that the API is running and accessible.'
+      'Unable to reach the BriefReady backend server. Check that the API is running and accessible.',
+      { cause: networkErr }
     );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   let payload;
