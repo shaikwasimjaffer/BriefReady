@@ -264,7 +264,7 @@ export default function AuthModal({
 
           <p className="flex items-center gap-1.5 text-[11px] text-[#596579]">
             <Shield className="h-3.5 w-3.5 shrink-0 text-[#4F4EC0]" aria-hidden="true" />
-            Protected by HttpOnly session cookies stored in PostgreSQL and CSRF tokens.
+            Protected by HttpOnly session cookies and CSRF tokens (in-memory server sessions).
           </p>
         </div>
       </div>

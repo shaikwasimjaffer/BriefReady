@@ -31,6 +31,7 @@ import {
   restoreProjectVersion,
   saveProjectVersion,
   serializeWorkspaceToVersionPayload,
+  setWorkspaceUserScope,
   updateProjectMeta,
 } from './api/workspaceClient';
 import AuthModal from './components/AuthModal';
@@ -168,6 +169,7 @@ export default function App() {
           setDemoConfig(demoRes.value);
         }
         if (meRes.status === 'fulfilled' && meRes.value?.authenticated && meRes.value.user) {
+          setWorkspaceUserScope(meRes.value.user);
           setUser(meRes.value.user);
           refreshProjectsList();
         }
@@ -280,6 +282,7 @@ export default function App() {
   };
 
   const handleAuthenticated = async (authUser, customNotice) => {
+    setWorkspaceUserScope(authUser);
     setUser(authUser);
     await refreshProjectsList();
     if (customNotice) showNotice(customNotice);
@@ -313,6 +316,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logoutAccount();
+    setWorkspaceUserScope(null);
     setUser(null);
     setProjects([]);
     setActiveProject(null);
@@ -356,7 +360,7 @@ export default function App() {
       return;
     }
     if (nextView === 'projects') {
-      requireAuthThen('Sign in or click Try Judge Demo to open your saved PostgreSQL projects.', () => {
+      requireAuthThen('Sign in or click Try Judge Demo to open your saved browser workspaces and versions.', () => {
         setViewMode('projects');
         refreshProjectsList();
       });
@@ -383,7 +387,7 @@ export default function App() {
   const handleSaveProjectTrigger = () => {
     if (!analysis) return;
     requireAuthThen(
-      'Sign in or use Try Judge Demo to persist this analysis in PostgreSQL — your unsaved edits remain ready.',
+      'Sign in or use Try Judge Demo to save this analysis into your browser workspace — your unsaved edits remain ready.',
       () => setSaveModalOpen(true)
     );
   };
@@ -584,7 +588,7 @@ export default function App() {
     if (analysis || rawText.trim()) {
       setConfirmState({
         title: 'Start a new analysis?',
-        message: 'This clears the active editor state. Saved PostgreSQL versions remain safe in My Projects.',
+        message: 'This clears the active editor state. Saved project versions remain safe in My Projects.',
         confirmLabel: 'Start new analysis',
         tone: 'danger',
         onConfirm: () => {
@@ -1000,7 +1004,7 @@ export default function App() {
                       <p className="text-xs font-semibold uppercase tracking-wider text-[#4F4EC0]">2. Verify &amp; Save</p>
                       <p className="mt-1 text-sm font-semibold text-[#202939]">Source Integrity Gate &amp; Versions</p>
                       <p className="mt-1 text-xs leading-relaxed text-[#475467]">
-                        Verify quotes deterministically, save immutable PostgreSQL project versions, and collect client sign-off via private review links.
+                        Verify quotes deterministically, save immutable browser-persisted project versions, and collect client sign-off via private review links.
                       </p>
                     </div>
                     <div className="p-4">

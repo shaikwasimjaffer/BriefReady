@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -39,7 +40,6 @@ import com.briefready.backend.service.IntegrationCryptoService;
 import com.briefready.backend.service.PmProviderClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import jakarta.servlet.http.Cookie;
 import java.io.ByteArrayInputStream;
 import java.util.List;
 import java.util.Map;
@@ -54,6 +54,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -97,10 +98,10 @@ class Round3IntegrationTest {
             .andExpect(jsonPath("$.authenticated").value(true))
             .andExpect(jsonPath("$.user.demo").value(true))
             .andReturn();
-        Cookie[] demoCookies = demoLoginResult.getResponse().getCookies();
-        assertTrue(demoCookies.length > 0, "Expected BRIEFREADY_SESSION cookie from Spring Session JDBC.");
+        MockHttpSession demoSession = (MockHttpSession) demoLoginResult.getRequest().getSession(false);
+        assertNotNull(demoSession, "Expected HttpSession from in-memory Spring Security.");
 
-        mockMvc.perform(get("/api/projects").cookie(demoCookies))
+        mockMvc.perform(get("/api/projects").session(demoSession))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$", hasSize(2)));
 
@@ -118,7 +119,8 @@ class Round3IntegrationTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.user.email").value(emailA))
             .andReturn();
-        Cookie[] cookiesA = regA.getResponse().getCookies();
+        MockHttpSession sessionA = (MockHttpSession) regA.getRequest().getSession(false);
+        assertNotNull(sessionA);
 
         MvcResult regB = mockMvc.perform(post("/api/auth/register").with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -129,11 +131,12 @@ class Round3IntegrationTest {
                 ))))
             .andExpect(status().isCreated())
             .andReturn();
-        Cookie[] cookiesB = regB.getResponse().getCookies();
+        MockHttpSession sessionB = (MockHttpSession) regB.getRequest().getSession(false);
+        assertNotNull(sessionB);
 
         // 4. Create Project -> v1
         ProjectVersionPayload v1Payload = samplePayload("Online menu & booking website for Bright Dental", "Build online patient booking website.");
-        MvcResult createdRes = mockMvc.perform(post("/api/projects").with(csrf()).cookie(cookiesA)
+        MvcResult createdRes = mockMvc.perform(post("/api/projects").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "title", "Bright Dental Portal",
@@ -151,11 +154,11 @@ class Round3IntegrationTest {
             .path("project").path("id").asText());
 
         // Cross-user isolation check: User B must be denied (404)
-        mockMvc.perform(get("/api/projects/" + projectId).cookie(cookiesB))
+        mockMvc.perform(get("/api/projects/" + projectId).session(sessionB))
             .andExpect(status().isNotFound());
 
         // 5. Duplicate-save suppression when payload has not changed
-        mockMvc.perform(post("/api/projects/" + projectId + "/versions").with(csrf()).cookie(cookiesA)
+        mockMvc.perform(post("/api/projects/" + projectId + "/versions").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "payload", v1Payload,
@@ -167,7 +170,7 @@ class Round3IntegrationTest {
 
         // 6. Save updated version v2 -> immutable v1 stays preserved, compare & restore create v3
         ProjectVersionPayload v2Payload = samplePayload("Online menu & booking website for Bright Dental v2", "Build online patient booking website with email reminders.");
-        mockMvc.perform(post("/api/projects/" + projectId + "/versions").with(csrf()).cookie(cookiesA)
+        mockMvc.perform(post("/api/projects/" + projectId + "/versions").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "payload", v2Payload,
@@ -181,18 +184,18 @@ class Round3IntegrationTest {
         mockMvc.perform(get("/api/projects/" + projectId + "/versions/compare")
                 .param("left", "1")
                 .param("right", "2")
-                .cookie(cookiesA))
+                .session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.changedBriefFields", hasItem("Project Overview")));
 
-        mockMvc.perform(post("/api/projects/" + projectId + "/versions/1/restore").with(csrf()).cookie(cookiesA))
+        mockMvc.perform(post("/api/projects/" + projectId + "/versions/1/restore").with(csrf()).session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.project.currentVersionNumber").value(3))
             .andExpect(jsonPath("$.currentVersion.changeSummary").value("Restored from version v1"))
             .andExpect(jsonPath("$.versions", hasSize(3)));
 
         // 7. Improvement 2: Create 256-bit client share link, verify hashed token storage, decisions, answers & comments
-        MvcResult reviewCreated = mockMvc.perform(post("/api/reviews/projects/" + projectId).with(csrf()).cookie(cookiesA)
+        MvcResult reviewCreated = mockMvc.perform(post("/api/reviews/projects/" + projectId).with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "label", "Client Signoff Round 1",
@@ -252,19 +255,19 @@ class Round3IntegrationTest {
             .andExpect(jsonPath("$.comments", hasSize(1)));
 
         // Verify original immutable rawClientRequest and server quote stayed untouched by client answers
-        mockMvc.perform(get("/api/projects/" + projectId).cookie(cookiesA))
+        mockMvc.perform(get("/api/projects/" + projectId).session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.currentVersion.rawClientRequest").value("Build online patient booking website."))
             .andExpect(jsonPath("$.project.approvedCount").value(1));
 
         // Developer review dashboard + developer reply + revocation
-        mockMvc.perform(get("/api/reviews/dashboard").cookie(cookiesA))
+        mockMvc.perform(get("/api/reviews/dashboard").session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.totalReviews").value(1))
             .andExpect(jsonPath("$.approvedCount").value(1))
             .andExpect(jsonPath("$.totalQuestionAnswers").value(1));
 
-        mockMvc.perform(post("/api/reviews/" + reviewId + "/comments").with(csrf()).cookie(cookiesA)
+        mockMvc.perform(post("/api/reviews/" + reviewId + "/comments").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "body", "Acknowledged, emergency contact banner noted."
@@ -272,7 +275,7 @@ class Round3IntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.authorType").value("DEVELOPER"));
 
-        mockMvc.perform(post("/api/reviews/" + reviewId + "/revoke").with(csrf()).cookie(cookiesA))
+        mockMvc.perform(post("/api/reviews/" + reviewId + "/revoke").with(csrf()).session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.active").value(false));
 
@@ -280,7 +283,7 @@ class Round3IntegrationTest {
             .andExpect(status().isGone());
 
         // 8. Improvement 3: Valid PDF and DOCX exports directly readable by PDFBox and POI
-        MvcResult pdfRes = mockMvc.perform(get("/api/projects/" + projectId + "/export/pdf").cookie(cookiesA))
+        MvcResult pdfRes = mockMvc.perform(get("/api/projects/" + projectId + "/export/pdf").session(sessionA))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Type", containsString("application/pdf")))
             .andExpect(header().string("Content-Disposition", containsString("BriefReady_Bright_Dental_Portal_v3.pdf")))
@@ -291,7 +294,7 @@ class Round3IntegrationTest {
             assertTrue(pdfText.contains("Online patient appointment booking"));
         }
 
-        MvcResult docxRes = mockMvc.perform(get("/api/projects/" + projectId + "/export/docx").cookie(cookiesA))
+        MvcResult docxRes = mockMvc.perform(get("/api/projects/" + projectId + "/export/docx").session(sessionA))
             .andExpect(status().isOk())
             .andExpect(header().string("Content-Disposition", containsString("BriefReady_Bright_Dental_Portal_v3.docx")))
             .andReturn();
@@ -311,7 +314,7 @@ class Round3IntegrationTest {
             eq(IntegrationProvider.JIRA), any(), any(), eq("jira-secret-token-9999"), eq("BD"), any(), any(), any()
         )).thenReturn(new PmProviderClient.CreatedRemoteIssue("10050", "BD-1", "https://example.atlassian.net/browse/BD-1"));
 
-        MvcResult connCreated = mockMvc.perform(post("/api/integrations").with(csrf()).cookie(cookiesA)
+        MvcResult connCreated = mockMvc.perform(post("/api/integrations").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "provider", "JIRA",
@@ -329,16 +332,16 @@ class Round3IntegrationTest {
         assertNotEquals("jira-secret-token-9999", storedConn.getEncryptedSecretBlob());
         assertEquals("jira-secret-token-9999", cryptoService.decrypt(storedConn.getEncryptedSecretBlob()));
 
-        mockMvc.perform(post("/api/integrations/" + connId + "/test").with(csrf()).cookie(cookiesA))
+        mockMvc.perform(post("/api/integrations/" + connId + "/test").with(csrf()).session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.ok").value(true));
 
-        mockMvc.perform(get("/api/integrations/" + connId + "/targets").cookie(cookiesA))
+        mockMvc.perform(get("/api/integrations/" + connId + "/targets").session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$[0].key").value("BD"));
 
         // Export req-0 (CONFIRMED + VERIFIED -> CREATED) and req-1 (UNCLEAR -> SKIPPED_UNCONFIRMED)
-        mockMvc.perform(post("/api/projects/" + projectId + "/integrations/export").with(csrf()).cookie(cookiesA)
+        mockMvc.perform(post("/api/projects/" + projectId + "/integrations/export").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "connectionId", connId,
@@ -353,7 +356,7 @@ class Round3IntegrationTest {
             .andExpect(jsonPath("$.results[1].status").value("SKIPPED_UNCONFIRMED"));
 
         // Re-running export prevents duplicate issue creation via ExternalIssueMapping
-        mockMvc.perform(post("/api/projects/" + projectId + "/integrations/export").with(csrf()).cookie(cookiesA)
+        mockMvc.perform(post("/api/projects/" + projectId + "/integrations/export").with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "connectionId", connId,
@@ -371,7 +374,7 @@ class Round3IntegrationTest {
         );
 
         // Clean up test project meta & deletion check
-        mockMvc.perform(patch("/api/projects/" + projectId).with(csrf()).cookie(cookiesA)
+        mockMvc.perform(patch("/api/projects/" + projectId).with(csrf()).session(sessionA)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsString(Map.of(
                     "title", "Bright Dental Portal Final",
@@ -380,7 +383,7 @@ class Round3IntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.title").value("Bright Dental Portal Final"));
 
-        mockMvc.perform(delete("/api/projects/" + projectId).with(csrf()).cookie(cookiesA))
+        mockMvc.perform(delete("/api/projects/" + projectId).with(csrf()).session(sessionA))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.deleted").value(true));
     }

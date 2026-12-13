@@ -62,7 +62,7 @@ export default function ClientReviewDashboardView({
             Client Review &amp; Approval Dashboard
           </h2>
           <p className="mt-1 text-xs text-[#475467]">
-            Live database summary of client approvals, change requests, clarification answers, and comments.
+            Live session summary of client approvals, change requests, clarification answers, and comments.
           </p>
         </div>
         <button

@@ -44,7 +44,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ClientCollaborationService {
@@ -86,7 +85,6 @@ public class ClientCollaborationService {
         this.serializationService = serializationService;
     }
 
-    @Transactional
     public CreatedClientReviewResponse createReviewLink(
         UUID ownerUserId,
         UUID projectId,
@@ -125,7 +123,6 @@ public class ClientCollaborationService {
         return new CreatedClientReviewResponse(summary, rawToken, "/review/" + rawToken);
     }
 
-    @Transactional(readOnly = true)
     public DeveloperReviewDashboardResponse getDashboard(UUID ownerUserId) {
         List<ProjectEntity> ownedProjects = projectRepository.findByOwnerUserIdOrderByUpdatedAtDesc(ownerUserId);
         if (ownedProjects.isEmpty()) {
@@ -180,7 +177,6 @@ public class ClientCollaborationService {
         );
     }
 
-    @Transactional(readOnly = true)
     public List<ClientReviewSummaryDto> listReviewsForProject(UUID ownerUserId, UUID projectId) {
         ProjectEntity project = workspaceService.requireOwnedProject(ownerUserId, projectId);
         List<ClientReviewEntity> reviews = reviewRepository.findByProjectIdOrderByCreatedAtDesc(project.getId());
@@ -194,7 +190,6 @@ public class ClientCollaborationService {
         return result;
     }
 
-    @Transactional(readOnly = true)
     public DeveloperReviewDetailResponse getDeveloperReviewDetail(UUID ownerUserId, UUID reviewId) {
         ClientReviewEntity review = requireOwnedReview(ownerUserId, reviewId);
         ProjectEntity project = projectRepository.findById(review.getProjectId())
@@ -210,7 +205,6 @@ public class ClientCollaborationService {
         );
     }
 
-    @Transactional
     public ClientReviewSummaryDto revokeReview(UUID ownerUserId, UUID reviewId) {
         ClientReviewEntity review = requireOwnedReview(ownerUserId, reviewId);
         review.setRevokedAt(Instant.now());
@@ -222,7 +216,6 @@ public class ClientCollaborationService {
         return toSummary(review, project, version);
     }
 
-    @Transactional
     public ReviewCommentDto addDeveloperComment(
         UUID ownerUserId,
         String developerName,
@@ -247,7 +240,6 @@ public class ClientCollaborationService {
         return toCommentDto(comment);
     }
 
-    @Transactional
     public PublicReviewSnapshotResponse getPublicReview(String rawToken) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         review.setLastAccessedAt(Instant.now());
@@ -259,7 +251,6 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    @Transactional
     public PublicReviewSnapshotResponse submitRequirementDecision(String rawToken, RequirementDecisionRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowRequirementDecisions()) {
@@ -300,7 +291,6 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    @Transactional
     public PublicReviewSnapshotResponse submitQuestionAnswer(String rawToken, QuestionAnswerRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowQuestionAnswers()) {
@@ -337,7 +327,6 @@ public class ClientCollaborationService {
         return buildSnapshot(review, project, version);
     }
 
-    @Transactional
     public PublicReviewSnapshotResponse submitClientComment(String rawToken, ReviewCommentRequest request) {
         ClientReviewEntity review = requireActiveReviewByToken(rawToken);
         if (!review.isAllowComments()) {

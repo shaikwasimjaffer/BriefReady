@@ -1,50 +1,31 @@
 package com.briefready.backend.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
-import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-@Entity
-@Table(name = "integration_connections")
 public class IntegrationConnectionEntity {
 
-    @Id
     private UUID id;
 
-    @Column(name = "owner_user_id", nullable = false)
     private UUID ownerUserId;
 
-    @Column(nullable = false, length = 20)
     private String provider;
 
-    @Column(name = "display_name", nullable = false, length = 120)
     private String displayName;
 
-    @Column(name = "site_url", length = 255)
     private String siteUrl;
 
-    @Column(name = "account_email", length = 255)
     private String accountEmail;
 
-    @Column(name = "encrypted_secret_blob", nullable = false, columnDefinition = "TEXT")
     private String encryptedSecretBlob;
 
-    @Column(name = "secret_hint", length = 32)
     private String secretHint;
 
-    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    @PrePersist
-    void onCreate() {
+    public void onCreate() {
         if (id == null) {
             id = UUID.randomUUID();
         }
@@ -55,8 +36,7 @@ public class IntegrationConnectionEntity {
         updatedAt = now;
     }
 
-    @PreUpdate
-    void onUpdate() {
+    public void onUpdate() {
         updatedAt = Instant.now();
     }
 

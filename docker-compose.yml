@@ -1,21 +1,14 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: briefready-postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-briefready}
-      POSTGRES_USER: ${POSTGRES_USER:-briefready}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-briefready_dev_pass}
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: briefready-backend
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
-    volumes:
-      - briefready_pg_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-briefready} -d ${POSTGRES_DB:-briefready}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
-volumes:
-  briefready_pg_data:
+      - "${PORT:-8080}:8080"
+    environment:
+      PORT: ${PORT:-8080}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      INTEGRATION_CREDENTIAL_ENCRYPTION_KEY: ${INTEGRATION_CREDENTIAL_ENCRYPTION_KEY:-dev-32-byte-encryption-key-placeholder}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:4173}
+      DEMO_ACCOUNT_ENABLED: ${DEMO_ACCOUNT_ENABLED:-true}

@@ -1,54 +1,33 @@
 package com.briefready.backend.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
-import org.hibernate.annotations.ColumnTransformer;
 
-@Entity
-@Table(name = "project_versions")
 public class ProjectVersionEntity {
 
-    @Id
     private UUID id;
 
-    @Column(name = "project_id", nullable = false)
     private UUID projectId;
 
-    @Column(name = "version_number", nullable = false)
     private int versionNumber;
 
-    @Column(name = "raw_client_request", nullable = false, columnDefinition = "TEXT")
     private String rawClientRequest;
 
-    @Column(name = "project_type", length = 40)
     private String projectType;
 
-    @Column(name = "resolved_project_type", length = 120)
     private String resolvedProjectType;
 
-    @Column(name = "analysis_payload_json", nullable = false, columnDefinition = "jsonb")
-    @ColumnTransformer(write = "?::jsonb")
     private String analysisPayloadJson;
 
-    @Column(name = "content_hash", nullable = false, length = 64)
     private String contentHash;
 
-    @Column(name = "change_summary", nullable = false, length = 255)
     private String changeSummary;
 
-    @Column(name = "created_by_user_id", nullable = false)
     private UUID createdByUserId;
 
-    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @PrePersist
-    void onCreate() {
+    public void onCreate() {
         if (id == null) {
             id = UUID.randomUUID();
         }

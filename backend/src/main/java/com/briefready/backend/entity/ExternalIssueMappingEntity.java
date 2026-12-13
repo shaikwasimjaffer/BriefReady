@@ -1,52 +1,33 @@
 package com.briefready.backend.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-@Entity
-@Table(name = "external_issue_mappings")
 public class ExternalIssueMappingEntity {
 
-    @Id
     private UUID id;
 
-    @Column(name = "project_id", nullable = false)
     private UUID projectId;
 
-    @Column(name = "project_version_id", nullable = false)
     private UUID projectVersionId;
 
-    @Column(name = "integration_connection_id", nullable = false)
     private UUID integrationConnectionId;
 
-    @Column(nullable = false, length = 20)
     private String provider;
 
-    @Column(name = "requirement_key", nullable = false, length = 128)
     private String requirementKey;
 
-    @Column(name = "external_project_or_team_key", nullable = false, length = 80)
     private String externalProjectOrTeamKey;
 
-    @Column(name = "external_issue_id", nullable = false, length = 120)
     private String externalIssueId;
 
-    @Column(name = "external_issue_key", nullable = false, length = 80)
     private String externalIssueKey;
 
-    @Column(name = "external_issue_url", length = 500)
     private String externalIssueUrl;
 
-    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @PrePersist
-    void onCreate() {
+    public void onCreate() {
         if (id == null) {
             id = UUID.randomUUID();
         }

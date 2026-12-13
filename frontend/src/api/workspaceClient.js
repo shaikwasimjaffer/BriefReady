@@ -1,4 +1,20 @@
 import { apiRequest } from './httpClient';
+import {
+  buildScopeKey,
+  clearScopeIndexedDb,
+  deleteProjectFromIndexedDb,
+  getProjectSnapshotFromIndexedDb,
+  listProjectsMergedFromIndexedDb,
+  saveProjectSnapshotToIndexedDb,
+  saveVersionDetailToIndexedDb,
+  updateProjectMetaInIndexedDb,
+} from '../utils/projectIndexedDb';
+
+let activeScopeKey = 'anonymous';
+
+export function setWorkspaceUserScope(user) {
+  activeScopeKey = buildScopeKey(user);
+}
 
 export function getAuthMe() {
   return apiRequest('/api/auth/me', { method: 'GET' });
@@ -28,10 +44,12 @@ export function loginDemoAccount() {
   });
 }
 
-export function resetDemoWorkspace() {
-  return apiRequest('/api/auth/demo-reset', {
+export async function resetDemoWorkspace() {
+  const res = await apiRequest('/api/auth/demo-reset', {
     method: 'POST',
   });
+  await clearScopeIndexedDb(activeScopeKey);
+  return res;
 }
 
 export function logoutAccount() {
@@ -40,51 +58,124 @@ export function logoutAccount() {
   });
 }
 
-export function listProjects() {
-  return apiRequest('/api/projects', { method: 'GET' });
+export async function listProjects() {
+  const serverProjects = await apiRequest('/api/projects', { method: 'GET' });
+  return listProjectsMergedFromIndexedDb(activeScopeKey, Array.isArray(serverProjects) ? serverProjects : []);
 }
 
-export function createProject({ title, clientName, description, projectType, initialPayload, changeSummary }) {
-  return apiRequest('/api/projects', {
+export async function createProject({ title, clientName, description, projectType, initialPayload, changeSummary }) {
+  const detail = await apiRequest('/api/projects', {
     method: 'POST',
     body: { title, clientName, description, projectType, initialPayload, changeSummary },
   });
+  await saveProjectSnapshotToIndexedDb(activeScopeKey, detail);
+  return detail;
 }
 
-export function getProjectDetail(projectId) {
-  return apiRequest(`/api/projects/${projectId}`, { method: 'GET' });
+export async function ensureProjectSynced(projectId) {
+  if (!projectId) return null;
+  const cached = await getProjectSnapshotFromIndexedDb(activeScopeKey, projectId);
+  if (!cached?.project || !cached?.currentVersion?.payload) {
+    return null;
+  }
+  return apiRequest(`/api/projects/${projectId}/sync`, {
+    method: 'PUT',
+    body: {
+      title: cached.project.title,
+      clientName: cached.project.clientName || '',
+      description: cached.project.description || '',
+      projectType: cached.project.projectType || cached.currentVersion.projectType || 'AUTO_DETECT',
+      changeSummary: cached.currentVersion.changeSummary || 'Restored from browser IndexedDB',
+      initialPayload: cached.currentVersion.payload,
+    },
+  });
 }
 
-export function updateProjectMeta(projectId, { title, clientName, description, status }) {
-  return apiRequest(`/api/projects/${projectId}`, {
+export async function getProjectDetail(projectId) {
+  try {
+    const detail = await apiRequest(`/api/projects/${projectId}`, { method: 'GET' });
+    await saveProjectSnapshotToIndexedDb(activeScopeKey, detail);
+    return detail;
+  } catch (err) {
+    const cached = await getProjectSnapshotFromIndexedDb(activeScopeKey, projectId);
+    if (err?.status === 404 && cached?.currentVersion?.payload) {
+      await ensureProjectSynced(projectId).catch(() => null);
+      return cached;
+    }
+    throw err;
+  }
+}
+
+export async function updateProjectMeta(projectId, { title, clientName, description, status }) {
+  const updated = await apiRequest(`/api/projects/${projectId}`, {
     method: 'PATCH',
     body: { title, clientName, description, status },
   });
+  await updateProjectMetaInIndexedDb(activeScopeKey, updated);
+  return updated;
 }
 
-export function deleteProject(projectId) {
-  return apiRequest(`/api/projects/${projectId}`, {
-    method: 'DELETE',
-  });
+export async function deleteProject(projectId) {
+  try {
+    const res = await apiRequest(`/api/projects/${projectId}`, {
+      method: 'DELETE',
+    });
+    await deleteProjectFromIndexedDb(activeScopeKey, projectId);
+    return res;
+  } catch (err) {
+    if (err?.status === 404) {
+      await deleteProjectFromIndexedDb(activeScopeKey, projectId);
+      return { deleted: true, projectId };
+    }
+    throw err;
+  }
 }
 
-export function saveProjectVersion(projectId, { payload, changeSummary }) {
-  return apiRequest(`/api/projects/${projectId}/versions`, {
+export async function saveProjectVersion(projectId, { payload, changeSummary }) {
+  let detail;
+  try {
+    detail = await apiRequest(`/api/projects/${projectId}/versions`, {
+      method: 'POST',
+      body: { payload, changeSummary },
+    });
+  } catch (err) {
+    if (err?.status === 404) {
+      await ensureProjectSynced(projectId);
+      detail = await apiRequest(`/api/projects/${projectId}/versions`, {
+        method: 'POST',
+        body: { payload, changeSummary },
+      });
+    } else {
+      throw err;
+    }
+  }
+  await saveProjectSnapshotToIndexedDb(activeScopeKey, detail);
+  return detail;
+}
+
+export async function getProjectVersion(projectId, versionNumber) {
+  try {
+    const detail = await apiRequest(`/api/projects/${projectId}/versions/${versionNumber}`, {
+      method: 'GET',
+    });
+    await saveVersionDetailToIndexedDb(activeScopeKey, projectId, detail);
+    return detail;
+  } catch (err) {
+    const cached = await getProjectSnapshotFromIndexedDb(activeScopeKey, projectId);
+    const localVer = cached?.versionDetails?.[String(versionNumber)];
+    if (err?.status === 404 && localVer) {
+      return localVer;
+    }
+    throw err;
+  }
+}
+
+export async function restoreProjectVersion(projectId, versionNumber) {
+  const detail = await apiRequest(`/api/projects/${projectId}/versions/${versionNumber}/restore`, {
     method: 'POST',
-    body: { payload, changeSummary },
   });
-}
-
-export function getProjectVersion(projectId, versionNumber) {
-  return apiRequest(`/api/projects/${projectId}/versions/${versionNumber}`, {
-    method: 'GET',
-  });
-}
-
-export function restoreProjectVersion(projectId, versionNumber) {
-  return apiRequest(`/api/projects/${projectId}/versions/${versionNumber}/restore`, {
-    method: 'POST',
-  });
+  await saveProjectSnapshotToIndexedDb(activeScopeKey, detail);
+  return detail;
 }
 
 export function compareProjectVersions(projectId, leftVersion, rightVersion) {

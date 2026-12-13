@@ -152,7 +152,7 @@ export default function ProjectsDashboard({
 
       {isLoading ? (
         <div className="rounded-xl border border-[#E5E7EB] bg-white p-8 text-center text-sm text-[#475467]">
-          Loading your PostgreSQL workspaces...
+          Loading your saved project workspaces...
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#D0D5DD] bg-white p-8 text-center">

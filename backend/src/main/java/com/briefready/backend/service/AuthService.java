@@ -24,7 +24,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class AuthService {
@@ -60,7 +59,6 @@ public class AuthService {
         this.demoName = demoName.trim();
     }
 
-    @Transactional
     public UserSummaryDto register(
         RegisterRequest request,
         HttpServletRequest httpRequest,
@@ -104,7 +102,6 @@ public class AuthService {
         }
     }
 
-    @Transactional
     public UserSummaryDto demoLogin(HttpServletRequest httpRequest, HttpServletResponse httpResponse) {
         if (!demoEnabled) {
             throw new AiAnalysisException(HttpStatus.FORBIDDEN, "The Judge Demo account is currently disabled.");
@@ -120,7 +117,6 @@ public class AuthService {
         return toSummary(demoUser);
     }
 
-    @Transactional
     public UserSummaryDto resetDemoWorkspace(BriefReadyUserPrincipal currentUser) {
         if (!demoEnabled || currentUser == null || !currentUser.isDemo()) {
             throw new AiAnalysisException(HttpStatus.FORBIDDEN, "Only an active Judge Demo session can reset demo data.");

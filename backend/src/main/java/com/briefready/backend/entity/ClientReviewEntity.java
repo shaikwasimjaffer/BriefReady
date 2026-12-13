@@ -1,58 +1,37 @@
 package com.briefready.backend.entity;
 
-import jakarta.persistence.Column;
-import jakarta.persistence.Entity;
-import jakarta.persistence.Id;
-import jakarta.persistence.PrePersist;
-import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-@Entity
-@Table(name = "client_reviews")
 public class ClientReviewEntity {
 
-    @Id
     private UUID id;
 
-    @Column(name = "project_id", nullable = false)
     private UUID projectId;
 
-    @Column(name = "project_version_id", nullable = false)
     private UUID projectVersionId;
 
-    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
     private String tokenHash;
 
-    @Column(length = 120)
     private String label;
 
-    @Column(name = "allow_comments", nullable = false)
     private boolean allowComments = true;
 
-    @Column(name = "allow_requirement_decisions", nullable = false)
     private boolean allowRequirementDecisions = true;
 
-    @Column(name = "allow_question_answers", nullable = false)
     private boolean allowQuestionAnswers = true;
 
-    @Column(name = "show_internal_notes", nullable = false)
     private boolean showInternalNotes = false;
 
-    @Column(name = "expires_at")
     private Instant expiresAt;
 
-    @Column(name = "revoked_at")
     private Instant revokedAt;
 
-    @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
-    @Column(name = "last_accessed_at")
     private Instant lastAccessedAt;
 
-    @PrePersist
-    void onCreate() {
+    public void onCreate() {
         if (id == null) {
             id = UUID.randomUUID();
         }

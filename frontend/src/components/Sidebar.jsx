@@ -235,7 +235,7 @@ export default function Sidebar({
       <div className="border-t border-[#E5E7EB] px-3.5 py-2.5">
         <div className="flex items-center gap-2 text-xs text-[#596579]">
           <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-700" aria-hidden="true" />
-          <span>PostgreSQL &bull; Evidence Gate</span>
+          <span>IndexedDB &bull; Evidence Gate</span>
         </div>
       </div>
     </div>

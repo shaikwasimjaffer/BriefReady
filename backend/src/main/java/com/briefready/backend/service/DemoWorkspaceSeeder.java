@@ -38,7 +38,6 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Idempotently seeds the restricted Judge Demo account and realistic sandbox sample projects
@@ -90,7 +89,6 @@ public class DemoWorkspaceSeeder {
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    @Transactional
     public void seedOnStartup() {
         if (!demoEnabled) {
             return;
@@ -98,7 +96,6 @@ public class DemoWorkspaceSeeder {
         ensureDemoAccountSeeded(false);
     }
 
-    @Transactional
     public UserEntity ensureDemoAccountSeeded(boolean forceReset) {
         UserEntity demoUser = userRepository.findByEmailIgnoreCase(demoEmail)
             .orElseGet(() -> {

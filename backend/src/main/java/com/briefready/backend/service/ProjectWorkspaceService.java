@@ -32,7 +32,6 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class ProjectWorkspaceService {
@@ -57,7 +56,6 @@ public class ProjectWorkspaceService {
         this.serializationService = serializationService;
     }
 
-    @Transactional(readOnly = true)
     public List<ProjectSummaryDto> listProjects(UUID ownerUserId) {
         List<ProjectEntity> projects = projectRepository.findByOwnerUserIdOrderByUpdatedAtDesc(ownerUserId);
         return projects.stream()
@@ -65,7 +63,6 @@ public class ProjectWorkspaceService {
             .toList();
     }
 
-    @Transactional
     public ProjectDetailResponse createProject(UUID ownerUserId, CreateProjectRequest request) {
         ProjectEntity project = new ProjectEntity();
         project.setOwnerUserId(ownerUserId);
@@ -101,7 +98,50 @@ public class ProjectWorkspaceService {
         return buildDetailResponse(project, v1, List.of(toVersionSummary(v1)), false);
     }
 
-    @Transactional(readOnly = true)
+    public ProjectDetailResponse syncProject(UUID ownerUserId, UUID projectId, CreateProjectRequest request) {
+        ProjectEntity existing = projectRepository.findById(projectId).orElse(null);
+        if (existing != null) {
+            if (!ownerUserId.equals(existing.getOwnerUserId())) {
+                throw new AiAnalysisException(HttpStatus.NOT_FOUND, "Project was not found or access is denied.");
+            }
+            return getProjectDetail(ownerUserId, projectId);
+        }
+
+        ProjectEntity project = new ProjectEntity();
+        project.setId(projectId);
+        project.setOwnerUserId(ownerUserId);
+        project.setTitle(request.title().trim());
+        project.setClientName(trimOrNull(request.clientName()));
+        project.setDescription(trimOrNull(request.description()));
+        project.setStatus("ACTIVE");
+        ProjectType pt = request.projectType() != null
+            ? request.projectType()
+            : request.initialPayload().requestedProjectType();
+        project.setProjectType(pt != null ? pt.name() : ProjectType.AUTO_DETECT.name());
+        project.setCurrentVersionNumber(1);
+        project.setDemoSeed(false);
+        project = projectRepository.save(project);
+
+        String serialized = serializationService.serialize(request.initialPayload());
+        ProjectVersionEntity v1 = new ProjectVersionEntity();
+        v1.setProjectId(project.getId());
+        v1.setVersionNumber(1);
+        v1.setRawClientRequest(request.initialPayload().originalRequest());
+        v1.setProjectType(pt != null ? pt.name() : null);
+        v1.setResolvedProjectType(request.initialPayload().resolvedProjectType());
+        v1.setAnalysisPayloadJson(serialized);
+        v1.setContentHash(serializationService.sha256Hex(serialized));
+        v1.setChangeSummary(
+            request.changeSummary() != null && !request.changeSummary().isBlank()
+                ? request.changeSummary().trim()
+                : "Synced from browser workspace"
+        );
+        v1.setCreatedByUserId(ownerUserId);
+        v1 = versionRepository.save(v1);
+
+        return buildDetailResponse(project, v1, List.of(toVersionSummary(v1)), false);
+    }
+
     public ProjectDetailResponse getProjectDetail(UUID ownerUserId, UUID projectId) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         List<ProjectVersionEntity> versions = versionRepository.findByProjectIdOrderByVersionNumberDesc(project.getId());
@@ -120,7 +160,6 @@ public class ProjectWorkspaceService {
         );
     }
 
-    @Transactional
     public ProjectSummaryDto updateProjectMeta(UUID ownerUserId, UUID projectId, UpdateProjectMetaRequest request) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         project.setTitle(request.title().trim());
@@ -133,13 +172,11 @@ public class ProjectWorkspaceService {
         return toSummaryDto(project);
     }
 
-    @Transactional
     public void deleteProject(UUID ownerUserId, UUID projectId) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         projectRepository.delete(project);
     }
 
-    @Transactional
     public ProjectDetailResponse saveNewVersion(UUID ownerUserId, UUID projectId, SaveVersionRequest request) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         List<ProjectVersionEntity> existingVersions =
@@ -193,7 +230,6 @@ public class ProjectWorkspaceService {
         return buildDetailResponse(project, saved, allSummaries, false);
     }
 
-    @Transactional(readOnly = true)
     public ProjectVersionDetailDto getVersion(UUID ownerUserId, UUID projectId, int versionNumber) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         ProjectVersionEntity version = versionRepository.findByProjectIdAndVersionNumber(project.getId(), versionNumber)
@@ -201,7 +237,6 @@ public class ProjectWorkspaceService {
         return toVersionDetail(version);
     }
 
-    @Transactional
     public ProjectDetailResponse restoreVersion(UUID ownerUserId, UUID projectId, int targetVersionNumber) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         ProjectVersionEntity target = versionRepository.findByProjectIdAndVersionNumber(project.getId(), targetVersionNumber)
@@ -247,7 +282,6 @@ public class ProjectWorkspaceService {
         return buildDetailResponse(project, restored, allSummaries, false);
     }
 
-    @Transactional(readOnly = true)
     public VersionCompareResponse compareVersions(UUID ownerUserId, UUID projectId, int leftNumber, int rightNumber) {
         ProjectEntity project = requireOwnedProject(ownerUserId, projectId);
         ProjectVersionEntity left = versionRepository.findByProjectIdAndVersionNumber(project.getId(), leftNumber)

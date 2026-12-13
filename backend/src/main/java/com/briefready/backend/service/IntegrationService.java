@@ -29,7 +29,6 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class IntegrationService {
@@ -60,7 +59,6 @@ public class IntegrationService {
         this.providerClient = providerClient;
     }
 
-    @Transactional(readOnly = true)
     public List<IntegrationConnectionDto> listConnections(UUID ownerUserId) {
         return connectionRepository.findByOwnerUserIdOrderByCreatedAtDesc(ownerUserId)
             .stream()
@@ -68,7 +66,6 @@ public class IntegrationService {
             .toList();
     }
 
-    @Transactional
     public IntegrationConnectionDto createConnection(UUID ownerUserId, CreateIntegrationRequest request) {
         if (request.provider() == IntegrationProvider.JIRA) {
             if (request.siteUrl() == null || request.siteUrl().isBlank()) {
@@ -91,13 +88,11 @@ public class IntegrationService {
         return toDto(entity);
     }
 
-    @Transactional
     public void deleteConnection(UUID ownerUserId, UUID connectionId) {
         IntegrationConnectionEntity conn = requireOwnedConnection(ownerUserId, connectionId);
         connectionRepository.delete(conn);
     }
 
-    @Transactional(readOnly = true)
     public ConnectionTestResponse testConnection(UUID ownerUserId, UUID connectionId) {
         IntegrationConnectionEntity conn = requireOwnedConnection(ownerUserId, connectionId);
         String token = cryptoService.decrypt(conn.getEncryptedSecretBlob());
@@ -109,7 +104,6 @@ public class IntegrationService {
         );
     }
 
-    @Transactional(readOnly = true)
     public List<IntegrationTargetDto> listTargets(UUID ownerUserId, UUID connectionId) {
         IntegrationConnectionEntity conn = requireOwnedConnection(ownerUserId, connectionId);
         String token = cryptoService.decrypt(conn.getEncryptedSecretBlob());
@@ -121,7 +115,6 @@ public class IntegrationService {
         );
     }
 
-    @Transactional(readOnly = true)
     public List<ExternalIssueMappingDto> listMappings(UUID ownerUserId, UUID projectId) {
         workspaceService.requireOwnedProject(ownerUserId, projectId);
         return mappingRepository.findByProjectIdOrderByCreatedAtDesc(projectId)
@@ -130,7 +123,6 @@ public class IntegrationService {
             .toList();
     }
 
-    @Transactional
     public ExportIssuesResponse exportConfirmedRequirements(
         UUID ownerUserId,
         UUID projectId,
