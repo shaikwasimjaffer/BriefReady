@@ -927,18 +927,43 @@ export default function App() {
                   <div className="flex flex-col gap-3 rounded-xl border border-[#7776D8]/35 bg-[#F5F6FF] p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex items-start gap-2.5">
                       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#4F4EC0]" aria-hidden="true" />
-                      <div className="text-xs leading-relaxed text-[#202939]">
-                        <strong>Evaluating BriefReady?</strong> Analyze any request anonymously below, or launch the{' '}
-                        <strong>Judge Demo Sandbox</strong> to inspect saved multi-version projects, client approval links, PDF/DOCX exports, and Jira/Linear integrations.
+                      <div className="space-y-1.5 text-xs leading-relaxed text-[#202939]">
+                        <div>
+                          <strong>Evaluating BriefReady?</strong> Analyze any request anonymously below, or launch the{' '}
+                          <strong>Judge Demo Sandbox</strong> to inspect saved multi-version projects, client approval links, PDF/DOCX exports, and Jira/Linear integrations.
+                        </div>
+                        {demoConfig.email && (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[11px] text-[#475467]">
+                            <span>
+                              <strong className="text-[#202939]">Demo Email:</strong>{' '}
+                              <code className="font-mono text-[#4F4EC0]">{demoConfig.email}</code>
+                            </span>
+                            {demoConfig.password && (
+                              <span>
+                                <strong className="text-[#202939]">Password:</strong>{' '}
+                                <code className="font-mono text-[#4F4EC0]">{demoConfig.password}</code>
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleDemoLogin}
-                      className="shrink-0 rounded-lg bg-[#5B5AC7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0]"
-                    >
-                      Try Judge Demo
-                    </button>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setAuthModalOpen(true)}
+                        className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC]"
+                      >
+                        Sign In
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDemoLogin}
+                        className="rounded-lg bg-[#5B5AC7] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0]"
+                      >
+                        Try Judge Demo
+                      </button>
+                    </div>
                   </div>
                 )}
 

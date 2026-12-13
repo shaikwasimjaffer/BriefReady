@@ -129,25 +129,42 @@ export default function AuthModal({
                 <div className="mt-2.5 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-2 text-[11px] text-[#475467]">
                   <div>
                     <span className="font-semibold text-[#202939]">Demo Email:</span>{' '}
-                    <code>{demoConfig.email}</code>
+                    <code className="font-mono text-[#4F4EC0]">{demoConfig.email}</code>
                   </div>
                   {demoConfig.password && (
                     <div className="mt-0.5">
                       <span className="font-semibold text-[#202939]">Demo Password:</span>{' '}
-                      <code>{demoConfig.password}</code>
+                      <code className="font-mono text-[#4F4EC0]">{demoConfig.password}</code>
                     </div>
                   )}
                 </div>
               )}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={handleDemo}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-[#5B5AC7] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0] disabled:opacity-60"
-              >
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                Try Judge Demo
-              </button>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleDemo}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-lg bg-[#5B5AC7] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#4F4EC0] disabled:opacity-60"
+                >
+                  {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  Try Judge Demo
+                </button>
+                {demoConfig.email && demoConfig.password && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setMode('login');
+                      setEmail(demoConfig.email);
+                      setPassword(demoConfig.password);
+                      setError('');
+                    }}
+                    className="rounded-lg border border-[#D1D5DB] bg-white px-3 py-2 text-xs font-medium text-[#202939] transition hover:bg-[#F7F8FC] disabled:opacity-60"
+                  >
+                    Fill Credentials
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
