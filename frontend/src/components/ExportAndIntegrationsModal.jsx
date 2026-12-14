@@ -586,6 +586,19 @@ export default function ExportAndIntegrationsModal({
                   </div>
 
                   <div className="max-h-44 space-y-1.5 overflow-y-auto rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] p-2.5">
+                    {!(analysis.requirements || []).some(
+                      (req) =>
+                        req.classification === 'CONFIRMED' &&
+                        (req.sourceEvidence?.verificationStatus === 'VERIFIED' ||
+                          req.sourceEvidence?.verificationStatus === 'POSITION_CORRECTED' ||
+                          req.editReviewed ||
+                          req.reviewed ||
+                          req._reviewed)
+                    ) && (
+                      <p className="rounded-md border border-dashed border-[#D2D2CF] bg-white px-3 py-2 text-xs text-[#555555]">
+                        No verified or human-reviewed CONFIRMED requirements are currently eligible for issue export. Verify or mark confirmed requirements reviewed first.
+                      </p>
+                    )}
                     {(analysis.requirements || []).map((req, idx) => {
                       const key = `req-${idx}`;
                       const eligible =
@@ -635,8 +648,8 @@ export default function ExportAndIntegrationsModal({
 
                   <button
                     type="submit"
-                    disabled={busy === 'export'}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-semibold text-white hover:bg-[#292929]"
+                    disabled={busy === 'export' || selectedReqKeys.length === 0 || !selectedTargetKey.trim()}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-2 text-xs font-semibold text-white hover:bg-[#292929] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
                     {busy === 'export' ? 'Exporting Issues...' : 'Export Selected Confirmed Requirements'}

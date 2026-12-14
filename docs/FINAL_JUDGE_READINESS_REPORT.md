@@ -1,36 +1,34 @@
-# BriefReady — Final Judge Readiness Report
+# BriefReady Round 3 — Final Judge Readiness Report
 
-**Project:** BriefReady — Evidence-Grounded Project Requirement Review Platform  
-**Team:** SoloCoder (Shaik Wasim Jaffer)  
-**Branch:** `round3-final-build` (Database-free Render + Vercel + Browser IndexedDB architecture; `main` untouched)  
-**Status Summary:** All discovered P0 and P1 engineering/usability bugs have been fixed and verified with automated suites (`62/62` Maven, `14/14` Vitest, `eslint`, `vite build`, and live Playwright suites). Local edits await user review prior to push and redeploy.
-
----
-
-## 1. Issue Classification & Resolution Summary
-
-### P0 — Critical Issues (All Closed)
-
-1. **CSRF `403` Trap When Cookie Expired (`httpClient.js`, `App.jsx`):** `ensureCsrfToken()` returned the XOR-masked JSON body token before reading the newly set `XSRF-TOKEN` cookie, triggering `403 Forbidden` on unauthenticated mutations after session expiry. **Fixed** by reading `readCookie('XSRF-TOKEN')` first and wiring `briefready:unauthorized` (`401`) recovery so `AuthModal` opens cleanly without discarding unsaved workspace work.
-2. **Gemini Single-Attempt Malformed JSON Crashes (`SpringAiGeminiExtractor.java`):** Live extraction hit `StreamReadException` inside `vagueExpressions` (`502`). **Fixed** with fence stripping, lenient Jackson sanitization, and 1 bounded strict-JSON retry when timeout allows (`6/6` extractor tests pass).
-3. **Broken Backend-Restart `404` IndexedDB Resync (`httpClient.js`, `workspaceClient.js`, `collaborationClient.js`, `exportIntegrationClient.js`):** Missing `err.status` prevented `404` `ensureProjectSynced` retries across workspace/export/review clients. **Fixed** (`err.status = response.status`, `AbortController` timeouts, `withProjectSyncRetry`).
-4. **Silent IndexedDB Save Success & Multi-Tab Overwrite Risk (`projectIndexedDb.js`):** **Fixed** with single-transaction atomic `updateScopeRecord` (`readwrite`), explicit rejection on `QuotaExceededError`/aborts, and corrupt-record sanitization.
-5. **Malformed Parameter `500`s (`GlobalExceptionHandler.java`):** **Fixed** with explicit `400`/`405` handlers (`MethodArgumentTypeMismatchException`, `MissingServletRequestParameterException`, `HttpRequestMethodNotSupportedException`).
-
-### P1 — Major Reliability & UX Issues (All Closed)
-
-1. **PDFBox Long-URL Truncation, Unicode Currencies & Monochrome Export Formatting (`DocumentExportService.java`):** Long unbroken URLs wrapped across lines without character loss; `₹`/`€`/`£` transliterated cleanly to `INR`/`EUR`/`GBP`; legacy purple hex `#4F4EC0` / RGB `(91,90,199)` replaced with strict monochrome `#111111` / `#E8E8E6`.
-2. **Integration Stale Row Selection & Missing `editReviewed` Eligibility (`ExportAndIntegrationsModal.jsx`):** Passed explicit connection ID (`handleTestConnection(c.id)`), cleared stale targets when switching connections, handled delete errors cleanly, and aligned export checkbox eligibility (`editReviewed || reviewed || _reviewed`) with `IntegrationService`.
-3. **Developer Review Dashboard Missing Answers & Error Handling (`ClientReviewDashboardView.jsx`) + Duplicate Comment Race (`ClientCollaborationService.java`):** Added `Client Clarification Answers` display and `actionError` handling in dashboard; synchronized per-review actions with 5s duplicate-comment debounce.
-4. **Per-Tab Reload Isolation (`App.jsx`) & Landing Focus (`RequestForm.jsx`, `WorkspaceHeader.jsx`, `ConfirmDialog.jsx`, `ProjectsDashboard.jsx`):** Preserved open project ID per browser tab cleanly across refreshes; prevented double-click duplicate saves/confirms; enforced empty rename alerts; tightened mobile `390x844` opaque header and WCAG AA (`#666666`) contrast.
-
-### P2 — Remaining Known Architectural Limits (Honest Documentation Only)
-
-1. **Ephemeral Backend Memory:** HTTP sessions, registered accounts, client review links/decisions/comments, encrypted PM connections, and external issue mappings reset if Render restarts/redeploys (`InMemoryBriefReadyStore`). Saved projects and versions persist locally per browser profile in IndexedDB and auto-resync on open/export/share.
-2. **External Live Jira/Linear Verification:** Verified via mocked external clients cleanly; real live Jira/Linear SaaS calls require authorized tenant tokens and remain unverified externally.
+**Audit Date:** 13 December 2026  
+**Branch:** `round3-final-build`  
+**Verdict:** **JUDGE-READY (LOCAL HARDENED BUILD COMPLETE; PENDING DEPLOYMENT SYNC FOR LIVE URLS)**
 
 ---
 
-## 2. Final Readiness Verdict
+## 1. Issue Triage & Final Disposition (P0 / P1 / P2)
 
-**GO FOR USER REVIEW & DEPLOYMENT:** All local verification checks ran cleanly after the final code edit (`62` backend tests passed, `14` frontend tests passed, `0` ESLint errors, Vite build passed, and live Playwright Judge + Hardening E2E suites passed across all 7 responsive viewports with zero unexpected `5xx` or uncaught errors).
+### P0 — Critical Blockers
+- **None Open.** Backend starts cleanly without PostgreSQL, Gemini extraction isolates and validates quotes deterministically, authentication & CSRF enforce ownership boundaries, PDF/DOCX binaries parse cleanly, and Judge Demo runs end-to-end.
+
+### P1 — Major Defects Found & Fixed in Final Hardening Pass
+1. **Unmounted `<CopyActionsBar />` breaking Quick Copy & 2 `App.test.jsx` tests:** **CLOSED** — Re-mounted inside `Overview` tab; `App.test.jsx` now passes `9/9`.
+2. **Mobile `390px` header crowding clipping navigation drawer trigger:** **CLOSED** — Fixed Tailwind v4 `inline-flex` vs `hidden` cascade conflict in `WorkspaceHeader.jsx`, freeing mobile width and verified by exact Playwright bounding-box clearance assertion (`true`) and `0 px` overflow across 7 viewports.
+3. **Projects dashboard empty search showing `"No projects yet"` instead of filter recovery:** **CLOSED** — Distinct empty-filter state + `"Reset filters"` button added and tested.
+4. **Silent blank clarification question edits & unguarded `Revoke` double-clicks:** **CLOSED** — Inline validation blocks blank question saves; `revokingId` locks active revocations.
+5. **Cross-tab IndexedDB overwrite & unsaved exit warnings / view-wide error banner:** **CLOSED** — Added `BroadcastChannel` (`localStorage` fallback) cross-tab project change notice, `beforeunload` warning when dirty, `workspaceError` alert for `Delete`/`Reset`/`Restore`, and empty eligibility state in Jira/Linear export modal.
+
+### P2 — Minor Observations & Open Architectural Items
+1. **Deployed Production Sync Lag:** `https://brief-ready-gray.vercel.app/` still serves previously pushed pre-redesign UI (`bg-[#F7F8FC]`) until current `round3-final-build` edits are reviewed, committed, pushed, and redeployed by user approval.
+2. **External Jira / Linear Tenant Sync Unverified Live:** REST v3 / GraphQL clients, AES-256-GCM encryption, and SSRF IP blocking pass unit, Mockito integration, and live Chromium SSRF UI probes, but require real external SaaS tenant tokens for live issue verification.
+
+---
+
+## 2. Final Readiness Scorecard
+
+| Dimension | Status | Verified Summary |
+|---|---|---|
+| **Feature Completeness** | **HIGH (All 3 R3 Commitments Delivered)** | Multi-project IndexedDB workspaces + version diff/restore, unauthenticated `/review/:token` client workflow, PDF/DOCX downloads & SSRF-hardened Jira/Linear export implemented and exercised end-to-end. |
+| **Reliability & Error Handling** | **PASS** | Rate caps (`20/m` AI, `15/m` auth, `4` concurrent), request preservation on abort/error, HTTP `404` -> `PUT /sync` RAM recovery, `5s` comment dedupe, SHA-256 duplicate-version skip, and `30/30` Vitest + `62/62` Maven tests. |
+| **Security Posture** | **PASS** | `BCrypt(10)`, `BRIEFREADY_SESSION` `HttpOnly` cookie, CSRF tokens on owner endpoints, 256-bit `SecureRandom` review tokens stored as SHA-256 digests, `no-referrer` + `no-store` review headers, AES-256-GCM credential vault, and DNS/IP SSRF blocking. |
+| **Honesty & Transparency** | **PASS** | Database-free ephemeral RAM boundaries, browser-profile IndexedDB scoping, production deployment lag, and unverified live PM SaaS calls declared explicitly across code UI and documentation. |

@@ -163,7 +163,7 @@ export default function ProjectsDashboard({
         <div className="rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] p-8 text-center text-xs text-[#555555]">
           Loading your saved project workspaces...
         </div>
-      ) : filtered.length === 0 ? (
+      ) : (projects || []).length === 0 ? (
         <div className="rounded-lg border border-dashed border-[#D2D2CF] bg-[#FAFAFA] p-10 text-center">
           <p className="text-sm font-medium text-[#111111]">No projects yet. Analyze your first client request to create a project.</p>
           <button
@@ -173,6 +173,21 @@ export default function ProjectsDashboard({
           >
             <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
             New project
+          </button>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-[#D2D2CF] bg-[#FAFAFA] p-10 text-center">
+          <p className="text-sm font-medium text-[#111111]">No projects match your current search or filter.</p>
+          <p className="mt-1 text-xs text-[#555555]">Clear the search box or switch the status filter to view all {projects.length} saved projects.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              setStatusFilter('ALL');
+            }}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[#111111] bg-[#FFFFFF] px-3.5 py-2 text-xs font-medium text-[#111111] hover:bg-[#111111] hover:text-[#FFFFFF]"
+          >
+            Reset filters
           </button>
         </div>
       ) : (

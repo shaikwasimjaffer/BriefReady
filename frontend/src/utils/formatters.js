@@ -31,7 +31,8 @@ export function formatRequirementsMarkdown(requirements) {
   return ['# Requirements & Source Verification', '', ...lines].join('\n');
 }
 
-export function formatProjectBriefMarkdown(brief) {
+export function formatProjectBriefMarkdown(rawBrief) {
+  const brief = rawBrief && typeof rawBrief === 'object' ? rawBrief : {};
   return [
     '# Project Brief',
     '',
@@ -107,32 +108,33 @@ export function formatClarificationQuestionsMarkdown(questions) {
   }
   const lines = questions.map(
     (q, idx) =>
-      `${idx + 1}. [${q.priority}] ${q.question}\n   - Related: ${q.relatedRequirement}\n   - Why it matters: ${
-        q.whyItMatters || ''
-      }\n   - Impact if unanswered: ${q.impactIfUnanswered || ''}`
+      `${idx + 1}. [${q.priority || 'MEDIUM'}] ${q.question || 'To be confirmed.'}\n   - Related: ${
+        q.relatedRequirement || 'General scope'
+      }\n   - Why it matters: ${q.whyItMatters || ''}\n   - Impact if unanswered: ${q.impactIfUnanswered || ''}`
   );
   return ['# Prioritised Clarification Questions', '', ...lines].join('\n');
 }
 
-export function formatFullAnalysisMarkdown(analysis) {
+export function formatFullAnalysisMarkdown(rawAnalysis) {
+  const analysis = rawAnalysis && typeof rawAnalysis === 'object' ? rawAnalysis : {};
   const vagueLines = (analysis.vagueExpressions || []).map(
-    (v) => `- "${v.phrase}": ${v.whyUnclear} (Direction: ${v.clarificationDirection})`
+    (v) => `- "${v.phrase || ''}": ${v.whyUnclear || ''} (Direction: ${v.clarificationDirection || 'To be confirmed.'})`
   );
 
   const missingLines = (analysis.missingInformationChecklist || []).map(
-    (m) => `- ${m.topic} [${m.decisionCategory || 'CONDITIONAL'} | ${m.status}]: ${m.whyItMatters || m.explanation || ''}`
+    (m) => `- ${m.topic || 'Unspecified'} [${m.decisionCategory || 'CONDITIONAL'} | ${m.status || 'To be confirmed.'}]: ${m.whyItMatters || m.explanation || ''}`
   );
 
   return [
     '# BriefReady Analysis Report',
     '',
-    `Project Type: ${analysis.resolvedProjectType} (Confidence: ${analysis.projectTypeConfidence})`,
+    `Project Type: ${analysis.resolvedProjectType || 'Unspecified'} (Confidence: ${analysis.projectTypeConfidence || 'UNKNOWN'})`,
     '',
     '## Original Request',
-    analysis.originalRequest,
+    analysis.originalRequest || 'No original request provided.',
     '',
     '## Executive Summary',
-    analysis.executiveSummary,
+    analysis.executiveSummary || 'To be confirmed.',
     '',
     formatRequirementsMarkdown(analysis.requirements),
     '',

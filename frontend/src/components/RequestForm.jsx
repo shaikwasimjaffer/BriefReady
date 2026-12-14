@@ -67,88 +67,96 @@ export default function RequestForm({
   const [followUpText, setFollowUpText] = useState('');
   const [followUpMode, setFollowUpMode] = useState('append');
   const [placeholderIndex, setPlaceholderIndex] = useState(0);
-  const [animatedPlaceholder, setAnimatedPlaceholder] = useState('');
+  const [animatedPlaceholder, setAnimatedPlaceholder] = useState(null);
   const [requestFocused, setRequestFocused] = useState(false);
   const [heroWord, setHeroWord] = useState('obvious.');
-  const [projectTypeOpen, setProjectTypeOpen] = useState(false);
+  const [heroWordChanging, setHeroWordChanging] = useState(false);
+  const prefersReducedMotion = typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
     let timer;
     let wordIndex = 0;
-    let charIndex = HERO_WORDS[0].length;
-    let deleting = true;
     let completedRounds = 0;
-    const animate = () => {
-      const word = HERO_WORDS[wordIndex];
-      if (deleting) {
-        charIndex -= 1;
-        setHeroWord(word.slice(0, charIndex));
-        if (charIndex === 0) {
-          deleting = false;
-          wordIndex = (wordIndex + 1) % HERO_WORDS.length;
-          if (wordIndex === 0) completedRounds += 1;
-        }
-      } else {
-        charIndex += 1;
-        setHeroWord(HERO_WORDS[wordIndex].slice(0, charIndex));
-        if (charIndex === HERO_WORDS[wordIndex].length) {
-          if (wordIndex === HERO_WORDS.length - 1 && completedRounds >= 1) return;
-          deleting = true;
-        }
-      }
-      const delay = deleting && charIndex === HERO_WORDS[wordIndex].length
-        ? 2600
-        : deleting ? 180 : 320;
-      timer = window.setTimeout(animate, delay);
+    const advanceWord = () => {
+      setHeroWordChanging(true);
+      timer = window.setTimeout(() => {
+        wordIndex = (wordIndex + 1) % HERO_WORDS.length;
+        if (wordIndex === 0) completedRounds += 1;
+        setHeroWord(HERO_WORDS[wordIndex]);
+        setHeroWordChanging(false);
+        if (completedRounds >= 1 && wordIndex === HERO_WORDS.length - 1) return;
+        timer = window.setTimeout(advanceWord, 2800);
+      }, 220);
     };
-    timer = window.setTimeout(animate, 2600);
+    timer = window.setTimeout(advanceWord, 2800);
     return () => window.clearTimeout(timer);
   }, []);
   useEffect(() => {
-    if (rawText || requestFocused || hasAnalysis || isLoading) return undefined;
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion) return undefined;
+    if (rawText || requestFocused || hasAnalysis || isLoading || prefersReducedMotion) return undefined;
+
     let timer;
-    let char = 0;
+    let characterIndex = 0;
     let promptIndex = placeholderIndex;
-    const typeNext = () => {
+    const typeNextCharacter = () => {
       const prompt = REQUEST_PROMPTS[promptIndex];
-      char += 1;
-      setAnimatedPlaceholder(prompt.slice(0, char));
-      if (char < prompt.length) {
-        timer = window.setTimeout(typeNext, 34);
-      } else {
-        timer = window.setTimeout(() => {
-          promptIndex = (promptIndex + 1) % REQUEST_PROMPTS.length;
-          char = 0;
-          setPlaceholderIndex(promptIndex);
-          setAnimatedPlaceholder('');
-          timer = window.setTimeout(typeNext, 220);
-        }, 1500);
+      characterIndex += 1;
+      setAnimatedPlaceholder(prompt.slice(0, characterIndex));
+
+      if (characterIndex < prompt.length) {
+        timer = window.setTimeout(typeNextCharacter, 34);
+        return;
       }
+
+      timer = window.setTimeout(() => {
+        promptIndex = (promptIndex + 1) % REQUEST_PROMPTS.length;
+        characterIndex = 0;
+        setPlaceholderIndex(promptIndex);
+        setAnimatedPlaceholder('');
+      }, 1800);
     };
-    timer = window.setTimeout(typeNext, 250);
+
+    timer = window.setTimeout(typeNextCharacter, 300);
     return () => window.clearTimeout(timer);
-  }, [rawText, requestFocused, hasAnalysis, isLoading, placeholderIndex]);
+  }, [rawText, requestFocused, hasAnalysis, isLoading, placeholderIndex, prefersReducedMotion]);
 
   const charCount = rawText.length;
   const trimmedCount = rawText.trim().length;
   const isOverLimit = charCount > MAX_REQUEST_LENGTH;
+  const overLimitBy = charCount - MAX_REQUEST_LENGTH;
   const isAnalyzeDisabled = isLoading || trimmedCount === 0 || isOverLimit;
+  const activePlaceholder = requestFocused || animatedPlaceholder === null || prefersReducedMotion
+    ? REQUEST_PROMPTS[placeholderIndex]
+    : animatedPlaceholder;
+
+  const handleLoadSampleClick = () => {
+    setAnimatedPlaceholder(null);
+    onLoadSample();
+  };
+
+  const handleClearClick = () => {
+    setAnimatedPlaceholder(null);
+    onClear();
+  };
 
   const handleSubmit = (event) => {
     event?.preventDefault();
-    if (!isLoading) {
+    if (!isLoading && !isOverLimit) {
       onSubmit();
     }
   };
 
   // Enter submits for analysis; Shift+Enter inserts a newline in the request.
   const handleMainKeyDown = (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent?.isComposing) {
+    if (
+      event.key === 'Enter' &&
+      !event.shiftKey &&
+      !event.nativeEvent?.isComposing &&
+      event.nativeEvent?.keyCode !== 229
+    ) {
       event.preventDefault();
-      if (!isLoading) {
+      if (!isLoading && !isOverLimit) {
         onSubmit();
       }
     }
@@ -299,7 +307,11 @@ export default function RequestForm({
   }
 
   return (
-    <section aria-labelledby="request-form-heading" className="space-y-5 sm:space-y-6">
+    <section
+      aria-labelledby={!isLoading ? 'request-form-heading' : undefined}
+      aria-label={isLoading ? 'Client request analysis in progress' : undefined}
+      className="space-y-5 sm:space-y-6"
+    >
       {isLoading ? (
         <div className="space-y-4">
           <div className="rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] p-4">
@@ -333,10 +345,10 @@ export default function RequestForm({
         <>
         <div className="space-y-2 text-center">
           <h2 id="request-form-heading" className="text-[32px] font-semibold leading-tight tracking-[-0.04em] text-[#111111] sm:text-[40px]">
-            Make the next step <span className="hero-word font-medium text-[#686864]">{heroWord}<span className="hero-caret" aria-hidden="true" /></span>
+            Make the next step <span className={`hero-word font-medium text-[#686864]${heroWordChanging ? ' hero-word-changing' : ''}`}>{heroWord}</span>
           </h2>
-          <p className="mx-auto max-w-2xl text-sm leading-relaxed text-[#555555]">
-            Turn client conversations into a clear brief your team can act on and your client can review.
+          <p className="mx-auto max-w-3xl text-base leading-relaxed text-[#555555]">
+            Paste the client conversation. We’ll pull out what’s agreed, surface open decisions, and shape a brief your team can build from.
           </p>
         </div>
         </>
@@ -344,6 +356,7 @@ export default function RequestForm({
 
       <form
         onSubmit={handleSubmit}
+        aria-busy={isLoading}
         noValidate
         className="composer-alive rounded-[18px] border border-[#C9CCC9] bg-[#FFFFFF] p-4 transition focus-within:border-[#777C78] focus-within:shadow-[0_8px_26px_-12px_rgba(17,17,17,0.24)] sm:p-5"
       >
@@ -353,10 +366,10 @@ export default function RequestForm({
               Paste the conversation
             </label>
             <span
+              id="client-request-count"
               className={`font-sans text-[11px] tracking-[0.01em] tabular-nums ${
-                isOverLimit ? 'font-semibold text-[#111111] underline' : 'text-[#666666]'
+                isOverLimit ? 'font-semibold text-[#B42318]' : 'text-[#666666]'
               }`}
-              aria-live="polite"
             >
               {charCount.toLocaleString()} / {MAX_REQUEST_LENGTH.toLocaleString()} chars
             </span>
@@ -370,49 +383,57 @@ export default function RequestForm({
             onChange={(e) => onRawTextChange(e.target.value)}
             onKeyDown={handleMainKeyDown}
             disabled={isLoading}
-            placeholder={!rawText && !requestFocused && !hasAnalysis && !isLoading ? animatedPlaceholder || REQUEST_PROMPTS[placeholderIndex] : ''}
-            onFocus={() => setRequestFocused(true)}
-            onBlur={() => setRequestFocused(false)}
-            className="w-full resize-none rounded-xl bg-[#FAFBFA] px-3.5 py-1 text-sm leading-5 text-[#111111] placeholder:text-[#858A8E] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:px-4"
+            aria-invalid={Boolean(validationError || isOverLimit)}
+            aria-describedby={`client-request-count client-request-shortcut${validationError || isOverLimit ? ' client-request-error' : ''}`}
+            aria-keyshortcuts="Enter Shift+Enter"
+            aria-required="true"
+            placeholder={!rawText && !hasAnalysis && !isLoading ? activePlaceholder : ''}
+            onFocus={() => {
+              setRequestFocused(true);
+              setAnimatedPlaceholder(null);
+            }}
+            onBlur={() => {
+              setRequestFocused(false);
+              setAnimatedPlaceholder('');
+            }}
+            className="min-h-11 w-full resize-none rounded-xl bg-transparent px-3.5 py-1 text-sm leading-5 text-[#111111] placeholder:text-[#858A8E] focus:outline-none disabled:cursor-not-allowed disabled:opacity-60 sm:min-h-[1.75rem] sm:px-4"
           />
+          <span id="client-request-shortcut" className="sr-only">
+            Press Enter to analyze the request. Press Shift+Enter to add a new line.
+          </span>
 
           {(validationError || isOverLimit) && (
-            <p role="alert" className="mt-2 flex items-center gap-1.5 text-xs font-medium text-[#111111]">
+            <p id="client-request-error" role="alert" className="mt-2 flex items-center gap-1.5 text-xs font-medium text-[#B42318]">
               <AlertCircle className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               {validationError ||
-                `Request exceeds the ${MAX_REQUEST_LENGTH.toLocaleString()}-character limit. Shorten the message before analyzing.`}
+                `Request exceeds the limit by ${overLimitBy.toLocaleString()} ${overLimitBy === 1 ? 'character' : 'characters'}. Shorten it to continue.`}
             </p>
           )}
         </div>
 
-        <div className="mt-3 flex flex-col gap-3 border-t border-[#ECEEEC] pt-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mt-3 flex flex-col gap-3 pt-1 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
             <div className="w-full sm:w-44">
-              <label id="project-type-label" className="sr-only">
-                Project type
-              </label>
+              <label htmlFor="project-type-select" className="sr-only">Project type</label>
               <div className="relative">
-                <button type="button" id="project-type-select" aria-labelledby="project-type-label" aria-haspopup="listbox" aria-expanded={projectTypeOpen} disabled={isLoading} onClick={() => setProjectTypeOpen((open) => !open)} onKeyDown={(event) => { if (event.key === 'ArrowDown') setProjectTypeOpen(true); if (event.key === 'Escape') setProjectTypeOpen(false); }} className="inline-flex h-10 w-full items-center justify-between rounded-lg border border-[#E1E3E1] bg-[#FAFAFA] px-3 text-left text-sm text-[#222222] transition hover:border-[#C4C8C4] focus-visible:border-[#111111] disabled:opacity-60">
-                  <span>{PROJECT_TYPE_OPTIONS.find((option) => option.value === projectType)?.label || 'Auto-detect'}</span>
-                  <ChevronDown className={`h-4 w-4 text-[#666666] transition-transform ${projectTypeOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
-                </button>
-                {projectTypeOpen && !isLoading && (
-                  <ul role="listbox" aria-labelledby="project-type-label" className="absolute left-0 top-[calc(100%+6px)] z-30 w-[min(280px,calc(100vw-3rem))] overflow-hidden rounded-xl border border-[#E1E3E1] bg-white p-1.5 shadow-[0_12px_32px_-12px_rgba(0,0,0,0.22)]">
-                    {PROJECT_TYPE_OPTIONS.map((option) => (
-                      <li key={option.value} role="option" aria-selected={projectType === option.value}>
-                        <button type="button" onClick={() => { onProjectTypeChange(option.value); setProjectTypeOpen(false); }} className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm transition ${projectType === option.value ? 'bg-[#F3F4F2] font-medium text-[#111111]' : 'text-[#454845] hover:bg-[#F7F8F6]'}`}>
-                          {option.label}{projectType === option.value && <Check className="h-4 w-4" aria-hidden="true" />}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <select
+                  id="project-type-select"
+                  value={projectType}
+                  onChange={(event) => onProjectTypeChange(event.target.value)}
+                  disabled={isLoading}
+                  className="h-10 w-full appearance-none rounded-lg border border-[#E1E3E1] bg-[#FAFAFA] pl-3 pr-9 text-left text-sm text-[#222222] transition hover:border-[#C4C8C4] focus-visible:border-[#111111] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {PROJECT_TYPE_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#666666]" aria-hidden="true" />
               </div>
             </div>
 
             <button
               type="button"
-              onClick={onLoadSample}
+              onClick={handleLoadSampleClick}
               disabled={isLoading}
               className="inline-flex h-10 items-center gap-2 rounded-lg border border-[#E1E3E1] bg-white px-3.5 text-sm font-medium text-[#414541] transition hover:border-[#BFC4BF] hover:bg-[#FAFAFA] hover:text-[#111111] disabled:opacity-50"
             >
@@ -422,7 +443,7 @@ export default function RequestForm({
 
             <button
               type="button"
-              onClick={onClear}
+              onClick={handleClearClick}
               disabled={isLoading || (!rawText && projectType === 'AUTO_DETECT')}
               className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-transparent px-3 text-sm text-[#666666] transition hover:border-[#E8E8E6] hover:bg-[#F7F7F6] hover:text-[#222222] disabled:cursor-not-allowed disabled:opacity-40"
             >
@@ -474,6 +495,32 @@ export default function RequestForm({
           </div>
         )}
       </form>
+
+      {!hasAnalysis && !isLoading && (
+        <div className="mx-auto mt-1 max-w-5xl border-y border-[#E8E8E6] py-4 sm:py-5">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-8">
+            <div className="sm:w-[48%]">
+              <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#777A76]">
+                Example <span className="px-1 text-[#B0B1AD]">/</span> Clinic website
+              </p>
+              <blockquote className="max-w-xl text-[15px] leading-relaxed tracking-[-0.015em] text-[#292B29] sm:text-base">
+                “Patients should be able to <span className="decoration-[#B7C4B8] decoration-2 underline underline-offset-[3px]">book appointments online</span>.”
+              </blockquote>
+            </div>
+
+            <div className="space-y-2.5 border-t border-[#E8E8E6] pt-3 sm:flex-1 sm:space-y-3 sm:border-l sm:border-t-0 sm:pl-7 sm:pt-0">
+              <div className="flex items-baseline gap-3">
+                <span className="w-[5.5rem] shrink-0 text-[9px] font-semibold uppercase tracking-[0.14em] text-[#687268]">Captured</span>
+                <p className="text-[13px] font-medium text-[#292B29]">Online appointment booking</p>
+              </div>
+              <div className="flex items-baseline gap-3">
+                <span className="w-[5.5rem] shrink-0 text-[9px] font-semibold uppercase tracking-[0.14em] text-[#777A76]">To clarify</span>
+                <p className="text-[13px] leading-relaxed text-[#5D625D]">Should bookings sync with the clinic calendar?</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

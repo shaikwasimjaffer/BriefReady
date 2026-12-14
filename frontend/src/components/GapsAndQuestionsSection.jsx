@@ -76,6 +76,7 @@ export default function GapsAndQuestionsSection({
 }) {
   const [copiedQuestionId, setCopiedQuestionId] = useState(null);
   const [editingQuestionKey, setEditingQuestionKey] = useState(null);
+  const [questionEditError, setQuestionEditError] = useState('');
 
   const groupedMissing = [];
   const groupMap = new Map();
@@ -321,19 +322,35 @@ export default function GapsAndQuestionsSection({
                             resizeVertical
                             aria-label={`Clarification question ${idx + 1}`}
                             value={q.question}
-                            onChange={(e) => onUpdateQuestion(idx, e.target.value)}
+                            onChange={(e) => {
+                              if (questionEditError) setQuestionEditError('');
+                              onUpdateQuestion(idx, e.target.value);
+                            }}
                             onKeyDown={(e) => {
-                              if (e.key === 'Escape') {
+                              if (e.key === 'Escape' && (q.question || '').trim()) {
+                                setQuestionEditError('');
                                 setEditingQuestionKey(null);
                               }
                             }}
                             autoFocus
                             className="w-full rounded border border-[#111111] bg-[#FFFFFF] px-3 py-2 text-sm leading-relaxed text-[#111111] focus:outline-none"
                           />
+                          {questionEditError && (
+                            <p role="alert" className="text-xs font-medium text-[#111111]">
+                              {questionEditError}
+                            </p>
+                          )}
                           <div className="flex items-center gap-2">
                             <button
                               type="button"
-                              onClick={() => setEditingQuestionKey(null)}
+                              onClick={() => {
+                                if (!(q.question || '').trim()) {
+                                  setQuestionEditError('Enter a clarification question or click Remove.');
+                                  return;
+                                }
+                                setQuestionEditError('');
+                                setEditingQuestionKey(null);
+                              }}
                               className="inline-flex items-center gap-1 rounded bg-[#111111] px-2.5 py-1 text-xs font-medium text-[#FFFFFF] transition hover:bg-[#292929]"
                             >
                               <Check className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
@@ -373,6 +390,11 @@ export default function GapsAndQuestionsSection({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (isEditing && !(q.question || '').trim()) {
+                            setQuestionEditError('Enter a clarification question or click Remove.');
+                            return;
+                          }
+                          setQuestionEditError('');
                           setEditingQuestionKey(isEditing ? null : qKey);
                         }}
                         aria-label={`Edit question ${idx + 1}`}

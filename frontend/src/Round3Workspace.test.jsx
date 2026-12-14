@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -7,6 +8,7 @@ import ClientReviewDashboardView from './components/ClientReviewDashboardView';
 import ClientReviewManagerModal from './components/ClientReviewManagerModal';
 import PublicReviewPage from './components/PublicReviewPage';
 import WorkspaceHeader from './components/WorkspaceHeader';
+import GapsAndQuestionsSection from './components/GapsAndQuestionsSection';
 import { apiRequest } from './api/httpClient';
 import { saveProjectSnapshotToIndexedDb } from './utils/projectIndexedDb';
 
@@ -667,5 +669,145 @@ describe('Round 3 Workspaces, Collaboration, and Export Workflows', () => {
     expect(within(dialog).getByText('DemoPassword!1')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: /try judge demo/i })).not.toBeInTheDocument();
     expect(globalThis.fetch.mock.calls.some(([url]) => String(url).endsWith('/api/auth/demo-login'))).toBe(false);
+  });
+
+  it('shows filtered-empty recovery with Reset filters in ProjectsDashboard', () => {
+    render(
+      <ProjectsDashboard
+        user={{ id: 'u1', name: 'Dev', demo: false }}
+        projects={[
+          {
+            id: 'p-1',
+            title: 'Clinic Booking Portal',
+            status: 'ACTIVE',
+            currentVersionNumber: 1,
+            confirmedCount: 3,
+            unclearCount: 1,
+            missingCount: 0,
+            updatedAt: '2026-12-13T10:00:00Z',
+          },
+        ]}
+        isLoading={false}
+        onOpenProject={vi.fn()}
+        onCreateNewAnalysis={vi.fn()}
+        onUpdateProjectMeta={vi.fn()}
+        onDeleteProject={vi.fn()}
+        onOpenReviewDashboard={vi.fn()}
+      />
+    );
+
+    const searchInput = screen.getByLabelText(/search saved projects/i);
+    fireEvent.change(searchInput, { target: { value: 'nonexistent-query' } });
+    expect(screen.getByText(/no projects match your current search or filter/i)).toBeInTheDocument();
+    expect(screen.queryByText(/no projects yet\./i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /reset filters/i }));
+    expect(screen.getByText('Clinic Booking Portal')).toBeInTheDocument();
+  });
+
+  it('prevents closing inline clarification question editor with blank text', () => {
+    function QuestionEditorHarness() {
+      const [questions, setQuestions] = useState([
+        {
+          id: 'q-1',
+          question: 'What is the clinic launch date?',
+          priority: 'HIGH',
+          whyItMatters: 'Sets delivery milestones.',
+          impactDimensions: ['DELIVERY_TIMELINE'],
+        },
+      ]);
+      return (
+        <GapsAndQuestionsSection
+          vagueExpressions={[]}
+          missingChecklist={[]}
+          clarificationQuestions={questions}
+          selectedQuestionIndex={null}
+          onSelectQuestion={vi.fn()}
+          onInspectQuestion={vi.fn()}
+          onUpdateQuestion={(idx, text) =>
+            setQuestions((prev) => prev.map((q, i) => (i === idx ? { ...q, question: text, userEdited: true } : q)))
+          }
+          onRemoveQuestion={vi.fn()}
+        />
+      );
+    }
+    render(<QuestionEditorHarness />);
+
+    fireEvent.click(screen.getByRole('button', { name: /edit question 1/i }));
+    const editor = screen.getByRole('textbox', { name: /clarification question 1/i });
+    fireEvent.change(editor, { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: /done editing/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent(/enter a clarification question or click remove/i);
+  });
+
+  it('disables issue export and shows eligibility warning when no requirements are CONFIRMED and verified', async () => {
+    globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => [] }));
+    render(
+      <ExportAndIntegrationsModal
+        open
+        initialTab="integrations"
+        onClose={vi.fn()}
+        project={{ id: 'proj-9', title: 'Draft Spec', currentVersionNumber: 1 }}
+        analysis={{
+          requirements: [
+            {
+              requirement: 'Modern feel',
+              classification: 'UNCLEAR',
+              sourceEvidence: { verificationStatus: 'UNVERIFIED' },
+            },
+          ],
+        }}
+        onRequireSaveProject={vi.fn()}
+      />
+    );
+
+    expect(await screen.findByText(/no verified or human-reviewed confirmed requirements/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /export selected confirmed requirements/i })).toBeDisabled();
+  });
+
+  it('prevents duplicate revoke clicks in ClientReviewManagerModal while request is in flight', async () => {
+    let resolveRevoke;
+    const onRevokeReview = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          resolveRevoke = resolve;
+        })
+    );
+    render(
+      <ClientReviewManagerModal
+        open
+        onClose={vi.fn()}
+        project={{ id: 'p-1', title: 'Portal', currentVersionNumber: 1 }}
+        reviews={[
+          {
+            id: 'rev-1',
+            label: 'Client Signoff',
+            versionNumber: 1,
+            active: true,
+            createdAt: '2026-12-13T10:00:00Z',
+            expiresAt: '2026-12-27T10:00:00Z',
+            approvedCount: 0,
+            changesRequestedCount: 0,
+            rejectedCount: 0,
+            pendingCount: 2,
+            answeredQuestionsCount: 0,
+            commentCount: 0,
+          },
+        ]}
+        onRefreshReviews={vi.fn()}
+        onCreateReview={vi.fn()}
+        onRevokeReview={onRevokeReview}
+        onGetReviewDetail={vi.fn()}
+        onAddDeveloperComment={vi.fn()}
+      />
+    );
+
+    const revokeBtn = screen.getByRole('button', { name: /revoke/i });
+    fireEvent.click(revokeBtn);
+    expect(screen.getByRole('button', { name: /revoking/i })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /revoking/i }));
+    expect(onRevokeReview).toHaveBeenCalledTimes(1);
+    resolveRevoke();
+    await waitFor(() => expect(screen.getByRole('button', { name: /revoke/i })).not.toBeDisabled());
   });
 });

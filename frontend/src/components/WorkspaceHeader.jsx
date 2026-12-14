@@ -96,17 +96,18 @@ export default function WorkspaceHeader({
         : 'export';
 
   const primaryButtonClass =
-    'inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-[#17191B] px-3.5 text-sm font-medium text-white transition hover:bg-[#303438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#326456] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60';
-  const secondaryButtonClass =
-    'inline-flex min-h-9 items-center justify-center gap-2 rounded-md border border-[#CDD3D5] bg-white px-3 text-sm font-medium text-[#303438] transition hover:bg-[#F5F6F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#326456] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60';
+    'inline-flex min-h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-md bg-[#17191B] px-2.5 text-xs font-medium text-white transition hover:bg-[#303438] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#326456] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:gap-2 sm:px-3.5 sm:text-sm';
+  const secondaryButtonBase =
+    'min-h-9 items-center justify-center gap-2 whitespace-nowrap rounded-md border border-[#CDD3D5] bg-white px-2.5 text-xs font-medium text-[#303438] transition hover:bg-[#F5F6F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#326456] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:px-3 sm:text-sm';
+  const secondaryButtonClass = `inline-flex ${secondaryButtonBase}`;
 
   const actionMenu = useRef(null);
   const accountMenu = useRef(null);
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#E2E6E7] bg-white">
-      <div className="flex min-h-16 items-center justify-between gap-3 px-4 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2">
+      <div className="flex min-h-16 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <button
             type="button"
             onClick={onOpenMobileNav}
@@ -149,7 +150,7 @@ export default function WorkspaceHeader({
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {viewMode === 'workspace' && analysis && (
             <>
               {primaryAction === 'save' && onSaveProject && (
@@ -166,15 +167,22 @@ export default function WorkspaceHeader({
                 </button>
               )}
               {primaryAction === 'export' && onOpenExportIntegrations && (
-                <button type="button" onClick={() => onOpenExportIntegrations('documents')} className={primaryButtonClass}>
-                  <FileDown className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
-                  Export brief
+                <button type="button" onClick={() => onOpenExportIntegrations('documents')} aria-label="Export brief" className={primaryButtonClass}>
+                  <FileDown className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                  <span className="hidden sm:inline">Export brief</span>
+                  <span className="sm:hidden">Export</span>
                 </button>
               )}
 
               {activeProject && onSaveProject && (
-                <button type="button" onClick={onSaveProject} disabled={isSavingProject} className={`${secondaryButtonClass} hidden sm:inline-flex`}>
-                  <Save className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={onSaveProject}
+                  disabled={isSavingProject}
+                  aria-label={isSavingProject ? 'Saving…' : `Save v${activeProject.currentVersionNumber + 1}`}
+                  className={`hidden sm:inline-flex ${secondaryButtonBase}`}
+                >
+                  <Save className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                   {isSavingProject ? 'Saving…' : `Save v${activeProject.currentVersionNumber + 1}`}
                 </button>
               )}
@@ -188,9 +196,16 @@ export default function WorkspaceHeader({
                 <summary className={`${secondaryButtonClass} list-none cursor-pointer [&::-webkit-details-marker]:hidden`} aria-label="More project actions">
                   <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                   <span className="hidden sm:inline">More</span>
-                  <ChevronDown className="h-3.5 w-3.5 text-[#858D94]" aria-hidden="true" />
+                  <ChevronDown className="hidden h-3.5 w-3.5 text-[#858D94] sm:inline" aria-hidden="true" />
                 </summary>
                 <div className="absolute right-0 top-full z-40 mt-2 w-56 rounded-lg border border-[#E2E6E7] bg-white p-1.5 shadow-lg" role="group" aria-label="Project actions">
+                  {activeProject && onSaveProject && (
+                    <div className="sm:hidden">
+                      <MenuAction icon={Save} onClick={onSaveProject}>
+                        {`Save new version (v${activeProject.currentVersionNumber + 1})`}
+                      </MenuAction>
+                    </div>
+                  )}
                   {primaryAction !== 'share' && onOpenShareReview && activeProject && (
                     <MenuAction icon={Share2} onClick={onOpenShareReview}>Share review</MenuAction>
                   )}

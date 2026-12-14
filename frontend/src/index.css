@@ -106,17 +106,12 @@
   letter-spacing: -0.065em;
 }
 
-.hero-word { white-space: nowrap; }
-.hero-caret {
+.hero-word {
   display: inline-block;
-  width: 2px;
-  height: 0.82em;
-  margin-left: 2px;
-  background: currentColor;
-  vertical-align: -0.04em;
-  animation: hero-caret-blink 900ms steps(2, start) infinite;
+  white-space: nowrap;
+  transition: opacity 220ms ease, transform 220ms ease;
 }
-@keyframes hero-caret-blink { to { visibility: hidden; } }
+.hero-word-changing { opacity: 0.2; transform: translateY(4px); }
 
 .hero-step {
   display: inline-grid;
@@ -170,7 +165,10 @@
   50% { border-color: #111111; box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.38); }
 }
 
-@media (prefers-reduced-motion: reduce) { .composer-alive, .hero-caret { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .composer-alive { animation: none; }
+  .hero-word { transition: none; }
+}
 
 .demo-spotlight::after {
   position: absolute;

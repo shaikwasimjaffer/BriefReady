@@ -39,6 +39,7 @@ export default function ClientReviewManagerModal({
   const [reviewDetail, setReviewDetail] = useState(null);
   const [replyBody, setReplyBody] = useState('');
   const [postingReply, setPostingReply] = useState(false);
+  const [revokingId, setRevokingId] = useState(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -105,7 +106,9 @@ export default function ClientReviewManagerModal({
   };
 
   const handleRevoke = async (reviewId) => {
+    if (revokingId) return;
     setError('');
+    setRevokingId(reviewId);
     try {
       await onRevokeReview(reviewId);
       await onRefreshReviews(project.id);
@@ -115,6 +118,8 @@ export default function ClientReviewManagerModal({
       }
     } catch (err) {
       setError(err.message || 'Failed to revoke link.');
+    } finally {
+      setRevokingId(null);
     }
   };
 
@@ -306,11 +311,12 @@ export default function ClientReviewManagerModal({
                       {rev.active && (
                         <button
                           type="button"
+                          disabled={revokingId === rev.id}
                           onClick={() => handleRevoke(rev.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#666666] bg-[#FAFAFA] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-[#F4F4F2]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#666666] bg-[#FAFAFA] px-2.5 py-1 text-xs font-medium text-[#111111] hover:bg-[#F4F4F2] disabled:opacity-50"
                         >
                           <Ban className="h-3 w-3" />
-                          Revoke
+                          {revokingId === rev.id ? 'Revoking...' : 'Revoke'}
                         </button>
                       )}
                     </div>

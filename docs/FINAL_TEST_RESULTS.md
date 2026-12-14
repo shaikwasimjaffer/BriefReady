@@ -1,79 +1,76 @@
-# BriefReady — Final Test & Verification Results
+# BriefReady Round 3 — Final Test & Verification Results
 
-**Branch:** `round3-final-build`  
-**Verification Date:** `2026-12-13`  
-**Scope Rule:** All counts below reflect direct outputs observed after the final edits on backend (`62` Maven tests) and frontend (`npm run lint`, `npm test` `17/17`, `npm run build`, `reliability_failure_suite.py`, `scenario_f_restart_recovery.py`, `judge_simulation.py`, `hardening_e2e.py`). See also [`RELIABILITY_TEST_REPORT.md`](./RELIABILITY_TEST_REPORT.md) and [`EDGE_CASE_TEST_MATRIX.md`](./EDGE_CASE_TEST_MATRIX.md).
-
----
-
-## 1. Backend Maven Suite (`BriefReady/backend`)
-
-**Command:** `.\mvnw.cmd clean package`  
-**Result:** **BUILD SUCCESS** (`24.775 s`, packaged `target/backend-0.0.1-SNAPSHOT.jar`)
-
-| Test Class | Tests | Failures | Errors | Skipped | Focus Verified |
-|---|---:|---:|---:|---:|---|
-| `BackendApplicationTests` | 1 | 0 | 0 | 0 | Spring Boot `4.2.0` startup with no database dependencies |
-| `AnalysisControllerTest` | 5 | 0 | 0 | 0 | DTO validation, `AnalysisTrafficGuard` limits, JSON error mapping |
-| `RequirementVerificationControllerTest` | 7 | 0 | 0 | 0 | Deterministic `/api/requirements/verify` contract |
-| `Round3IntegrationTest` | 2 | 0 | 0 | 0 | Auth, project isolation (`404`), version dedupe/compare/restore, hashed review links, PDFBox `Loader.loadPDF` (`INR 50,000`, wrapped URLs), Apache POI `.docx`, AES-256-GCM Jira export/dedupe, disabled-permission `403`, comment dedupe, malformed UUID `400` |
-| `AnalysisTrafficGuardTest` | 2 | 0 | 0 | 0 | Per-IP window limiting & concurrent request semaphore |
-| `BriefAssemblyServiceTest` | 6 | 0 | 0 | 0 | 15-section brief assembly & sync |
-| `HttpPmProviderClientTest` | 1 | 0 | 0 | 0 | SSRF URL / private IP restrictions |
-| `MissingInformationChecklistServiceTest` | 9 | 0 | 0 | 0 | Context-aware missing checklist derivation |
-| `QuestionPrioritisationServiceTest` | 6 | 0 | 0 | 0 | Impact-ranked client questions |
-| `RequirementAnalysisServiceTest` | 7 | 0 | 0 | 0 | Analysis orchestration pipeline |
-| `SourceIntegrityGateServiceTest` | 12 | 0 | 0 | 0 | Exact UTF-16 character quote verification |
-| `SpringAiGeminiExtractorTest` | 6 | 0 | 0 | 0 | Timeout cancellation, `429`/`404`/auth redaction, prompt injection JSON isolation, lenient JSON & 1-shot retry recovery |
-| **Total Maven Suite** | **62** | **0** | **0** | **0** | **Zero failures, zero skipped** |
-
-*(Controller counts reflect the surefire run summary totaling 62 passed.)*
+**Execution Date:** 13 December 2026  
+**Branch:** `round3-final-build` (Hardened local working tree verified against local Spring Boot JAR `:8080` + Vite `:5173`)  
+**Policy:** Every metric below comes directly from observed command and Playwright execution after the final code edit.
 
 ---
 
-## 2. Frontend Checks (`BriefReady/frontend`)
+## 1. Backend Automated Suite (`Maven Surefire`)
 
-Executed after final edits (`httpClient.js`, `ClientReviewDashboardView.jsx`, `App.jsx`, `Round3Workspace.test.jsx`):
+Command executed inside `BriefReady/backend`:
+```powershell
+.\mvnw.cmd test
+```
 
-| Command | Result | Observed Details |
-|---|---|---|
-| `npm run lint` | **PASS** | `eslint .` exited `0` (`0` errors, `0` warnings) |
-| `npm test` | **PASS** | Vitest `5.1.2`: `2` test files (`App.test.jsx`, `Round3Workspace.test.jsx`), **`17 passed (17)`**, `0` failed, `0` skipped |
-| `npm run build` | **PASS** | Vite `8.4.1`: `2236` modules transformed cleanly (`432ms`) to `dist/` |
+- **Outcome:** `BUILD SUCCESS` in `30.738 s`
+- **Totals:** `62` run, `0` failures, `0` errors, `0` skipped (`12` test classes)
 
----
-
-## 3. Playwright Browser Verification (Live Local Vite `:5173` + Spring Boot `:8080` + Live Gemini)
-
-### A. Judge Simulation (`judge_simulation.py`)
-
-- Landing clean focus (`inspector_count=0`), `"Turn client requests into clear project briefs."`
-- Empty & `10,050`-character over-limit request validation (`PASS`)
-- Simulated aborted network failure + `"Retry analysis"` recovery -> live Gemini structured analysis (`PASS`; single expected `ERR_FAILED` log only from deliberate route abort)
-- Inspector panel toggle, quote offset highlighting, Save Project, double-click `"Save v2"` protection, Version History diff (`v1 -> v2`) & non-destructive restore (`v1 -> v3`) (`PASS`)
-- Real Apache PDFBox `.pdf` (`6245B`, `%PDF`) & Apache POI `.docx` (`4988B`, `word/document.xml`) downloads (`PASS`)
-- Separate-context Client Review Portal (`/review/:token`): `APPROVED`, `CHANGES REQUESTED`, clarification answer, comment, Developer Review Dashboard check, `Revoke`, denied access reload, invalid token error view (`PASS`)
-- Inline empty-rename rejection, valid rename, page reload IndexedDB persistence, Demo Reset, and `100`-requirement stress render (`PASS`)
-- All `7` responsive viewports (`1440x900`, `1366x768`, `1024x768`, `768x1024`, `430x932`, `390x844`, `360x800`) + `200%` zoom check (`720x450`): **`0px` horizontal overflow**, **`0` page errors**, **`0` HTTP 5xx**, **`0` monochrome color violations**, `100`-req render `308.3ms`.
-
-### B. Multi-Tab, Session Expiry & Unicode Hardening (`hardening_e2e.py`, exit code 0)
-
-- **`multi_tab_reload_isolation`: `PASS`** — Tab 1 kept `Cafe Mobile Website & Menu Discovery` while Tab 2 kept `Neighborhood Dental Clinic Booking Portal` across independent `page.reload()` calls with shared atomic IndexedDB.
-- **`session_expiry_401_recovery`: `PASS`** — Clearing cookies (`ctx.clear_cookies()`) before saving returned clean `HTTP 401` (not `403`), preserved unsaved workspace edits on screen, opened `AuthModal`, and recovered cleanly on Judge Demo sign-in.
-- **`unicode_long_url_pdf_docx`: `PASS` (`pdf=6481B`)** — Saved & exported live analysis containing `INR ₹50,000` and a long unbroken webhook URL cleanly into PDF and DOCX (`word/document.xml` verified).
-
-### C. Adversarial Failure-Injection & Live Restart Suites (`reliability_failure_suite.py` & `scenario_f_restart_recovery.py`, exit code 0)
-
-- **`reliability_failure_suite.py`: `PASS`** — Verified whitespace/oversized/XSS/Unicode inputs, empty inline rename, `0`-day expiry rejection, Save double-click dedupe, concurrent comment deduplication, live link revocation, `GET 503 -> 200` cold-start retry + `POST 503` non-retry input preservation, network abort recovery, synchronous IndexedDB `QuotaExceededError` loud failure + corrupt record tolerance, malformed UUID `400`, upfront `400` SSRF metadata block, and `1` / `50` / `100`-req PDF/DOCX scaling.
-- **`scenario_f_restart_recovery.py`: `PASS`** — Killed & restarted `backend-0.0.1-SNAPSHOT.jar`; confirmed pre-restart share link fails cleanly (`Review Link Unavailable`) while browser `IndexedDB` project survives and reopens intact.
-
-### D. Clean-Clone Quickstart Test (`clean_dev_test`)
-
-- Verified `git clone --branch round3-final-build` with zero cached `node_modules` / `target`: `.\mvnw.cmd test` (`61/61` pre-hardening baseline), `npm ci` (`219` packages, `0` vulnerabilities), `npm run lint`, `npm test`, live `/api/health` (`UP`), and browser smoke workflow (`CLEAN_CLONE_QUICKSTART_PASS`).
+| Test Suite | Run | Failures / Errors | Elapsed | Notes |
+|---|---:|---:|---:|---|
+| `BackendApplicationTests` | 1 | 0 / 0 | — | Context startup & bean wiring |
+| `AnalysisControllerTest` | 5 | 0 / 0 | — | Intake validation, analysis endpoint, error responses |
+| `RequirementVerificationControllerTest` | 5 | 0 / 0 | — | Re-verification endpoint |
+| `Round3IntegrationTest` | 2 | 0 / 0 | 4.951 s | Auth, isolation, dedupe, diff/restore, hashed share link, public decisions/Q&A/comments/revoke, PDF/DOCX Unicode & URL wrap, SSRF 400, mocked Jira + concurrency lock |
+| `AnalysisTrafficGuardTest` | 2 | 0 / 0 | 0.055 s | Rate & concurrency caps |
+| `BriefAssemblyServiceTest` | 6 | 0 / 0 | 0.047 s | 15-section brief & TBC preservation |
+| `HttpPmProviderClientTest` | 1 | 0 / 0 | 0.019 s | SSRF & HTTPS redirect defense |
+| `MissingInformationChecklistServiceTest` | 9 | 0 / 0 | 0.034 s | Deterministic Web/Mobile/API gap rules |
+| `QuestionPrioritisationServiceTest` | 6 | 0 / 0 | 0.032 s | 5-dim H/M/L ranking |
+| `RequirementAnalysisServiceTest` | 7 | 0 / 0 | 0.167 s | Core analysis orchestration |
+| `SourceIntegrityGateServiceTest` | 12 | 0 / 0 | 0.019 s | UTF-16 span proof & repair gate |
+| `SpringAiGeminiExtractorTest` | 6 | 0 / 0 | 1.737 s | Lenient JSON parsing, retry, timeout, secret redaction |
 
 ---
 
-## 4. Not Live-Verified External Scope
+## 2. Frontend Static Analysis, Production Build & Unit Tests (`Vitest` + `ESLint` + `Vite`)
 
-- **Live Jira Cloud / Linear Third-Party SaaS Calls:** Validated with unit tests, `HttpPmProviderClient` wire-safety/SSRF tests, `Round3IntegrationTest` mocks, and `Round3Workspace.test.jsx` UI/fetch mocks. Real external cloud tenant issue creation requires authorized Jira/Linear credentials and remains **NOT LIVE-VERIFIED**.
-- **Production Redeploy:** Local edits on `round3-final-build` have not yet been pushed or redeployed to Render/Vercel pending user review.
+Commands executed inside `BriefReady/frontend`:
+```powershell
+npx vitest run
+npm run lint
+npm run build
+```
+
+- **Vitest (`npx vitest run`):** `4` test files passed, **`30` passed, `0` failed** (`2.73 s`)
+  - `src/components/WorkspaceHeader.test.jsx` (`3/3`)
+  - `src/components/Sidebar.test.jsx` (`5/5`)
+  - `src/App.test.jsx` (`9/9` — previously `7/9` before re-mounting `<CopyActionsBar />`)
+  - `src/Round3Workspace.test.jsx` (`13/13` — includes 4 newly added regression tests for filtered-empty recovery, blank clarification validation, zero-eligible-requirement export blocking, and `ClientReviewManagerModal` revoke deduplication)
+- **ESLint (`npm run lint`):** `PASS` (`0` errors, `0` warnings)
+- **Vite Production Build (`npm run build`):** `PASS` (`2,236` modules transformed cleanly in `846 ms` -> `dist/index.html 0.71 kB`, `CSS 41.08 kB`, `JS 468.42 kB`)
+
+---
+
+## 3. Live Local Playwright End-to-End & Responsive Suite
+
+Command executed against live Vite dev server (`http://localhost:5173`) + live Spring Boot JAR (`http://localhost:8080` with active Gemini API key):
+
+- **Outcome:** All `19` functional assertions passed (`0` uncaught `pageErrors`, `0` `unexpected5xx`; expected `consoleErrors` correspond strictly to intentional aborted POST in test #04 and intentional `400 Bad Request` SSRF URL probe in test #17).
+- **Verified Journeys:**
+  - Intake landing + Judge Demo button + empty/over-limit validation + abort recovery (`#01`–`#04`)
+  - Live Gemini extraction (`5.53 s`), `<CopyActionsBar />` Quick actions mounted (`#05`, `#05b`)
+  - Requirement inline edit re-review guard, Open Questions, Deliverables & Brief (`#06`–`#08`)
+  - Judge Demo sign-in, Save v1 -> edit v2 -> duplicate-skip v3, Diff Compare, Restore -> v3, IndexedDB persistence (`idbProjects=1`, `'E2E Audit Portal'`) surviving reload (`#09`–`#12`)
+  - Projects dashboard + filtered-empty `Reset filters` recovery (`#13`, `#13b`)
+  - Unauthenticated `/review/:token` approval + answer + comment in separate context + Developer Dashboard inspect & Revoke -> `Review Link Unavailable` (`#14`–`#15`)
+  - Real downloaded `BriefReady_E2E_Audit_Portal_v3.pdf` (`7,537` bytes, `4` readable pages via `pypdf`) & `.docx` (`5,278` bytes, XML title verified) (`#16`)
+  - Jira metadata SSRF probe `http://169.254.169.254/latest/meta-data/` blocked immediately via `role="alert"` (`#17`)
+  - Mobile `390x844` header clearance (`nav_box` right <= `exp_box` left -> `true`) + **0 px horizontal overflow** across all 7 tested viewports (`1440x900`, `1366x768`, `1024x768`, `768x1024`, `430x932`, `390x844`, `360x800`).
+
+---
+
+## 4. Production Smoke Probe & Unverified External Integrations
+
+- **Live Vercel + Render Probe (`https://brief-ready-gray.vercel.app/`):** Reachable (`pageErrors: []`), `/api/health` returned HTTP `200` `{"status":"UP","service":"BriefReady API"}`, `/api/auth/demo-config` returned HTTP `200` (`enabled: true`, `judge.demo@briefready.app`). *Note:* Live production serves previously pushed bundle (`bg-[#F7F8FC]`); these final local hardening changes have not been pushed/redeployed yet.
+- **External Jira Cloud & Linear SaaS Tenants:** **NOT TESTED LIVE** — no live third-party SaaS credentials configured; all provider payload creation checks are Mockito-backed integration tests.

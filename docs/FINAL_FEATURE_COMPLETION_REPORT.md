@@ -1,29 +1,40 @@
-# BriefReady — Final Feature Completion Report
+# BriefReady Round 3 — Final Feature Completion Report
 
+**Date:** 13 December 2026  
 **Branch:** `round3-final-build`  
-**Scope:** End-to-end feature completion and reliability hardening across core requirements analysis and all three Round 3 commitments (`InMemoryBriefReadyStore` + browser `IndexedDB`, zero PostgreSQL).
+**Scope:** Root-cause defect resolution, reliability hardening, regression testing, and honest boundary verification across all three Round 3 commitments.
 
 ---
 
-## 1. Incomplete or Half-Working Features Found & Resolved
+## 1. Defects & Loose Ends Discovered During Audit and Fixed
 
-During final engineering hardening, inspecting every workflow end-to-end revealed six genuine implementation defects where controls rendered or appeared complete but broke under real-world edge conditions:
+### 1.1 Unmounted `<CopyActionsBar />` in Workspace Overview (**P1 — Fixed**)
+- **Symptom & Root Cause:** Two Vitest tests in `frontend/src/App.test.jsx` failed looking for the `Copy` quick-actions trigger in the `Overview` tab because `<CopyActionsBar />` had been omitted from `App.jsx` during an earlier UI pass while `CopyActionsBar.jsx`, `formatters.js`, and `clipboard.js` remained present.
+- **Fix Applied:** Mounted `<CopyActionsBar analysis={analysis} />` below `<ExecutiveSummaryPanel />` inside `App.jsx` (`analysisTab === 'overview'`).
+- **Verification:** `App.test.jsx` jumped from `7/9` to `9/9 PASS`; live Playwright (`05b_copy_actions_bar_mounted`) confirmed `Quick actions` renders cleanly in Overview.
 
-| Area | Half-Working Behavior Found | Root Cause | Implemented Fix & Verification |
-|---|---|---|---|
-| **CSRF Token Resolution & Session Expiry Recovery** (`httpClient.js`, `App.jsx`) | After cookie expiration or logout without an existing `XSRF-TOKEN` cookie, mutating requests (`POST /api/projects/.../versions`) received HTTP `403` instead of `401`, and stale React session state did not re-prompt authentication. | `ensureCsrfToken()` returned `data.token` (XOR-masked `/api/auth/csrf` body) before reading `readCookie('XSRF-TOKEN')`, causing `SpaCsrfTokenRequestHandler` to fail `plain` matching. | Reordered `ensureCsrfToken()` to read the refreshed `XSRF-TOKEN` cookie first; dispatched `briefready:unauthorized` on `401` so `App.jsx` clears stale user state and opens `AuthModal` while preserving unsaved workspace edits (`hardening_e2e.py`: `session_expiry_401_recovery PASS`). |
-| **Multi-Tab IndexedDB Writes & Per-Tab Project Reload** (`projectIndexedDb.js`, `App.jsx`) | Concurrent saves across two tabs could clobber the other tab's projects; refreshing an open project tab cleared `briefready_active_project_id` during initial mount. | `projectIndexedDb.js` performed separate `readonly` then `readwrite` transactions (`saveProjectSnapshotToIndexedDb`); `App.jsx` wiped `sessionStorage` inside a mount `useEffect` before `initSession()` finished. | Replaced split reads/writes with atomic single-transaction `updateScopeRecord(scopeKey, mutator)` (`readwrite`); moved `writeTabProjectId` strictly to explicit project open/reset/logout handlers (`hardening_e2e.py`: `multi_tab_reload_isolation PASS`). |
-| **PDF Unicode / Long-URL Wrapping & Monochrome Export Consistency** (`DocumentExportService.java`) | PDF export used legacy purple headings/banners (`#4F4EC0` / `#5B5AC7`), replaced `₹`/`€`/`£` with spaces, and chopped unbroken long URLs with `"..."` via `truncateToWidth()`. | Hardcoded purple RGB/hex values and single-token truncation inside `PdfLayout.wrapText()`. | Converted PDF & DOCX colors to strict monochrome (`#111111`, `#E8E8E6`, `#666666`), added safe `INR`/`EUR`/`GBP` transliteration for `Standard14Fonts.HELVETICA`, and character-wrapped long unbroken URLs across lines (`Round3IntegrationTest` PDFBox text extraction + `hardening_e2e.py`). |
-| **PM Integration Connection Selection & Human-Reviewed Eligibility** (`ExportAndIntegrationsModal.jsx`) | Clicking **Test & Load Targets** on a non-selected integration row tested the previously selected connection ID (stale closure), delete connection had no `try/catch`, and `CONFIRMED` + human-reviewed (`editReviewed`) requirements stayed unchecked/disabled. | Closure read `selectedConnId` after async `setSelectedConnId(c.id)`; UI checked legacy `_reviewed` property instead of `editReviewed` / `reviewed`. | Passed `c.id` explicitly to `handleTestConnection(c.id)`, reset stale targets cleanly on selection changes, added error handling & busy guards to delete, and aligned eligibility with backend (`editReviewed || reviewed || _reviewed`) (`Round3Workspace.test.jsx` verified). |
-| **Developer Review Dashboard Clarification Answers & Error Handling** (`ClientReviewDashboardView.jsx`) | Selecting a review in **Client Reviews** omitted client clarification answers (`detail.questions`) and lacked inline error handling on failed fetches, replies, or revocations. | UI rendered only `requirements` and `comments` without a `questions` block or `try/catch` error alerts. | Added `Client Clarification Answers` panel inside `ClientReviewDashboardView` and explicit `actionError` handling + revoking lock (`Round3Workspace.test.jsx` verified). |
-| **Collaboration Double-Submit Comments & Gemini JSON Recovery** (`ClientCollaborationService.java`, `SpringAiGeminiExtractor.java`) | Double-clicked public/developer comments could duplicate identical posts; occasional Gemini malformed JSON (`StreamReadException`) aborted extraction on attempt 1. | No server-side deduplication on rapid identical comments; single strict Jackson parse in `SpringAiGeminiExtractor`. | Synchronized per-review writes with 5-second `(authorType, authorName, body)` deduplication (`Round3IntegrationTest` verified); added lenient JSON sanitization + 1 bounded strict-JSON retry (`SpringAiGeminiExtractorTest`). |
+### 1.2 Mobile Header Button Crowding/Clipping at 390px (**P1 — Fixed**)
+- **Symptom & Root Cause:** Visual inspection of `390x844` mobile screenshots showed `Save vN`, `Export`, `More`, `Details`, and the user avatar squeezing the left hamburger button. Root cause was Tailwind CSS v4 utility cascade order: `secondaryButtonClass` included `inline-flex`, which in CSS layer ordering overrode `hidden` when concatenated with `hidden sm:inline-flex`.
+- **Fix Applied:** Separated `secondaryButtonBase` (without `inline-flex`) in `WorkspaceHeader.jsx`, applied `hidden sm:inline-flex` cleanly to the inline `Save vN` button, exposed `Save new version (vN)` inside the `More` menu on `<640px`, shortened the mobile export button label to `Export`, and removed `overflow-hidden` from the outer hamburger container.
+- **Verification:** `WorkspaceHeader.test.jsx` (`3/3`), `Round3Workspace.test.jsx` (`13/13`), and live Playwright `18_mobile_390_header_clearance: true` visually verified in `shot_14_mobile_390.png` with `0 px` overflow across all 7 tested viewports (`360px`..`1440px`).
+
+### 1.3 Misleading Empty State & Unchecked Question Edits (**P1 — Fixed**)
+- **Symptom & Root Cause:** `ProjectsDashboard.jsx` displayed `"No projects yet."` whenever `filtered.length === 0`, even when existing saved projects were simply hidden by a search term or status filter. Additionally, `GapsAndQuestionsSection.jsx` allowed closing an inline edited clarification question with whitespace-only text.
+- **Fix Applied:** Added distinct filtered-empty messaging + one-click `"Reset filters"` button in `ProjectsDashboard.jsx`; added inline `role="alert"` validation (`"Enter a clarification question or click Remove."`) in `GapsAndQuestionsSection.jsx`.
+- **Verification:** Covered by two new regression unit tests in `Round3Workspace.test.jsx` and live Playwright `13b_projects_filter_recovery: true`.
+
+### 1.4 Cross-Tab Conflict, Unsaved Edits Warning, Revoke & Delete Error Handling (**P1 — Fixed**)
+- **Symptom & Root Cause:** Repeated clicks on `Revoke` inside `ClientReviewManagerModal.jsx` lacked an in-flight `revokingId` lock; `handleDeleteProject`, `handleResetDemoWorkspace`, and `handleRestoreVersion` in `App.jsx` lacked a visible `workspaceError` alert outside `RequestForm`; `App.jsx` lacked a `beforeunload` warning on unsaved workspace edits and cross-tab IndexedDB mutation notifications; and `ExportAndIntegrationsModal.jsx` showed a blank container when zero requirements were eligible for export.
+- **Fix Applied:**
+  - Added `revokingId` in-flight lock + `"Revoking..."` label in `ClientReviewManagerModal.jsx`.
+  - Added dismissible `workspaceError` alert in `App.jsx` + explicit `try/catch` handling in `handleDeleteProject`, `handleResetDemoWorkspace`, `handleRestoreVersion`, and `handleOpenProject`.
+  - Added `hasUnsavedChanges` + `beforeunload` prompt and `BroadcastChannel('briefready_workspace_sync')` (with `localStorage` fallback) in `App.jsx` using React Compiler–pure lazy `getTabId()`.
+  - Added explicit eligibility empty state and disabled export submit state in `ExportAndIntegrationsModal.jsx` when zero verified/reviewed `CONFIRMED` requirements exist.
 
 ---
 
-## 2. Features Intentionally Scoped, Restricted, or External-Dependent
+## 2. Features Intentionally Scoped / Honest Limitations
 
-No promised Round 3 commitment was removed or silently replaced. Honest operational boundaries remain explicitly documented in the UI and documentation:
-
-1. **Browser-Local Workspaces Only (IndexedDB):** Projects and version snapshots survive browser refreshes, browser restarts, and backend restarts within the **same browser profile**, resyncing automatically to backend memory on `404` (`PUT /api/projects/{id}/sync`). Automatic cross-device or cross-browser synchronization does not exist in this database-free architecture.
-2. **In-Memory Backend Collaboration, Sessions & Integration Vault (`InMemoryBriefReadyStore`):** Share review links, approvals, comments, dynamic user accounts, encrypted PM credentials, and issue mappings are stored in capacity-bounded thread-safe JVM memory and clear when the backend server restarts or Render redeploys. **Judge Demo** sample projects and reviews automatically re-seed on startup.
-3. **External Jira Cloud & Linear Live Verification:** Security (`AES-256-GCM`), SSRF checks (`https://` and loopback/private IP blocking), eligibility filtering, duplicate mapping prevention, connection modal state, and error handling are verified via JUnit, MockMvc, mocked `PmProviderClient`, and Vitest mocks. Live issue creation against external third-party Atlassian/Linear cloud tenants is declared **NOT LIVE-VERIFIED** here without authorized external credentials.
+1. **In-Memory Backend Storage (By Design):** Per architectural directive, PostgreSQL/Flyway/JPA are omitted. Projects & versions survive browser reloads and backend restarts via `IndexedDB` (`PUT /api/projects/{id}/sync` auto-recovery), whereas user registrations, sessions, review links, feedback, and encrypted PM connections reside in bounded `InMemoryBriefReadyStore` RAM structures cleared when the backend process restarts (Judge Demo re-seeds automatically on startup).
+2. **External Jira Cloud & Linear Tenant Calls (`NOT VERIFIED` live):** Encryption (`AES-256-GCM`), SSRF DNS/IP blocking (including `http://169.254.169.254` rejected with `400` in live Chromium), eligibility filtering, duplicate mapping (`ExternalIssueMapping`), and concurrent lock tests pass locally with mocked `PmProviderClient`. Live third-party Jira/Linear tenant calls require external credentials unavailable in this environment.
+3. **Production Deployment Branch:** These final hardening edits were verified locally on branch `round3-final-build`; remote GitHub push and Render/Vercel redeployment were intentionally held pending final user approval.

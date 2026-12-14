@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Info } from 'lucide-react';
+import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
 import {
   analyzeRequest,
   MAX_REQUEST_LENGTH,
@@ -37,6 +37,7 @@ import AuthModal from './components/AuthModal';
 import ClientReviewDashboardView from './components/ClientReviewDashboardView';
 import ClientReviewManagerModal from './components/ClientReviewManagerModal';
 import ConfirmDialog from './components/ConfirmDialog';
+import CopyActionsBar from './components/CopyActionsBar';
 import DeliverablesSection from './components/DeliverablesSection';
 import EditableBriefSection from './components/EditableBriefSection';
 import ExecutiveSummaryPanel from './components/ExecutiveSummaryPanel';
@@ -127,8 +128,21 @@ export default function App() {
   const [reviewsModalOpen, setReviewsModalOpen] = useState(false);
   const [exportModalState, setExportModalState] = useState({ open: false, tab: 'documents' });
   const [workspaceNotice, setWorkspaceNotice] = useState('');
+  const [workspaceError, setWorkspaceError] = useState('');
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [isSavingProject, setIsSavingProject] = useState(false);
 
+  const tabIdRef = useRef(null);
+  const getTabId = useCallback(() => {
+    if (!tabIdRef.current) {
+      tabIdRef.current =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    }
+    return tabIdRef.current;
+  }, []);
+  const activeProjectIdRef = useRef(null);
   const pendingActionRef = useRef(null);
   const openProjectSeqRef = useRef(0);
   const selectVersionSeqRef = useRef(0);
@@ -207,12 +221,97 @@ export default function App() {
     setRawText(detail.currentVersion.rawClientRequest || '');
     setProjectType(detail.currentVersion.projectType || 'AUTO_DETECT');
     setActiveProject(detail.project);
+    activeProjectIdRef.current = detail.project?.id || null;
     setProjectVersions(detail.versions || []);
+    setHasUnsavedChanges(false);
+    setWorkspaceError('');
     setSelectedItem(null);
     setAnalysisTab('overview');
     setViewMode('workspace');
     writeTabProjectId(detail.project?.id || null);
   }, []);
+
+  const broadcastWorkspaceMutation = useCallback((projectId, projectTitle = '') => {
+    if (typeof window === 'undefined') return;
+    const payload = {
+      type: 'WORKSPACE_MUTATED',
+      projectId: projectId || null,
+      projectTitle,
+      sourceTabId: getTabId(),
+      ts: Date.now(),
+    };
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel('briefready_workspace_sync');
+        ch.postMessage(payload);
+        ch.close();
+      }
+    } catch {
+      // Ignore BroadcastChannel unavailability
+    }
+    try {
+      window.localStorage.setItem('briefready_workspace_sync_evt', JSON.stringify(payload));
+    } catch {
+      // Ignore localStorage unavailability
+    }
+  }, [getTabId]);
+
+  useEffect(() => {
+    activeProjectIdRef.current = activeProject?.id || null;
+  }, [activeProject]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleBeforeUnload = (event) => {
+      if (analysis && hasUnsavedChanges) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [analysis, hasUnsavedChanges]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const myTabId = getTabId();
+    const handleCrossTab = (payload) => {
+      if (!payload || payload.sourceTabId === myTabId) return;
+      refreshProjectsList();
+      if (payload.projectId && activeProjectIdRef.current === payload.projectId) {
+        const label = payload.projectTitle ? `"${payload.projectTitle}"` : 'this project';
+        setWorkspaceNotice(
+          `Another browser tab updated ${label}. Re-open the latest version from Projects before saving over newer edits.`
+        );
+      }
+    };
+    let channel = null;
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        channel = new BroadcastChannel('briefready_workspace_sync');
+        channel.onmessage = (event) => handleCrossTab(event.data);
+      }
+    } catch {
+      channel = null;
+    }
+    const handleStorage = (event) => {
+      if (event.key !== 'briefready_workspace_sync_evt' || !event.newValue) return;
+      try {
+        handleCrossTab(JSON.parse(event.newValue));
+      } catch {
+        // ignore malformed storage payload
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      try {
+        channel?.close();
+      } catch {
+        // ignore
+      }
+    };
+  }, [getTabId, refreshProjectsList]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -337,9 +436,12 @@ export default function App() {
       setUser(null);
       setProjects([]);
       setActiveProject(null);
+      activeProjectIdRef.current = null;
       setProjectVersions([]);
       setProjectReviews([]);
       setReviewDashboard(null);
+      setHasUnsavedChanges(false);
+      setWorkspaceError('');
       setViewMode('workspace');
       showNotice('Signed out cleanly.', 2000);
     } finally {
@@ -355,12 +457,20 @@ export default function App() {
       tone: 'warning',
       onConfirm: async () => {
         setConfirmState(null);
-        await resetDemoWorkspace();
-        writeTabProjectId(null);
-        setActiveProject(null);
-        setProjectVersions([]);
-        await refreshProjectsList();
-        showNotice('Judge Demo workspace reset to clean showcase state.');
+        setWorkspaceError('');
+        try {
+          await resetDemoWorkspace();
+          writeTabProjectId(null);
+          setActiveProject(null);
+          activeProjectIdRef.current = null;
+          setProjectVersions([]);
+          setHasUnsavedChanges(false);
+          await refreshProjectsList();
+          broadcastWorkspaceMutation(null, 'Judge Demo');
+          showNotice('Judge Demo workspace reset to clean showcase state.');
+        } catch (err) {
+          setWorkspaceError(err?.message || 'Failed to reset Judge Demo workspace.');
+        }
       },
     });
   };
@@ -398,6 +508,7 @@ export default function App() {
 
   const handleOpenProject = async (projectId) => {
     const seq = ++openProjectSeqRef.current;
+    setWorkspaceError('');
     try {
       const detail = await getProjectDetail(projectId);
       if (seq !== openProjectSeqRef.current) return;
@@ -405,7 +516,9 @@ export default function App() {
       showNotice(`Loaded ${detail.project.title} (v${detail.project.currentVersionNumber}).`);
     } catch (err) {
       if (seq !== openProjectSeqRef.current) return;
-      setApiError(err.message || 'Could not open saved project.');
+      const msg = err?.message || 'Could not open saved project.';
+      setApiError(msg);
+      setWorkspaceError(msg);
     }
   };
 
@@ -420,6 +533,7 @@ export default function App() {
   const handleSaveProjectSubmit = async ({ title, clientName, description, projectType: pt, changeSummary }) => {
     if (actionBusyRef.current.save) return;
     actionBusyRef.current.save = true;
+    setWorkspaceError('');
     setIsSavingProject(true);
     try {
       const payload = serializeWorkspaceToVersionPayload(analysis, editedBriefFields, staleBriefFields);
@@ -427,6 +541,7 @@ export default function App() {
         const detail = await saveProjectVersion(activeProject.id, { payload, changeSummary });
         applyProjectDetail(detail);
         await refreshProjectsList();
+        broadcastWorkspaceMutation(detail.project.id, detail.project.title);
         if (detail.duplicateSkipped) {
           showNotice(`No workspace changes detected — kept current version v${detail.project.currentVersionNumber} in this browser.`);
         } else {
@@ -445,6 +560,7 @@ export default function App() {
       });
       applyProjectDetail(detail);
       await refreshProjectsList();
+      broadcastWorkspaceMutation(detail.project.id, detail.project.title);
       showNotice(`Project "${detail.project.title}" (v1) saved in this browser.`);
     } finally {
       actionBusyRef.current.save = false;
@@ -477,23 +593,30 @@ export default function App() {
   const handleRestoreVersion = async (projectId, versionNumber) => {
     if (actionBusyRef.current.restore) return;
     actionBusyRef.current.restore = true;
+    setWorkspaceError('');
     try {
       const detail = await restoreProjectVersion(projectId, versionNumber);
       applyProjectDetail(detail);
       await refreshProjectsList();
+      broadcastWorkspaceMutation(detail.project.id, detail.project.title);
       setVersionsOpen(false);
       showNotice(`Restored v${versionNumber} as new current version v${detail.project.currentVersionNumber}.`);
+    } catch (err) {
+      setWorkspaceError(err?.message || `Failed to restore version v${versionNumber}.`);
+      throw err;
     } finally {
       actionBusyRef.current.restore = false;
     }
   };
 
   const handleUpdateProjectMeta = async (projectId, meta) => {
+    setWorkspaceError('');
     const updated = await updateProjectMeta(projectId, meta);
     await refreshProjectsList();
     if (activeProject?.id === projectId) {
       setActiveProject(updated);
     }
+    broadcastWorkspaceMutation(updated.id, updated.title);
     showNotice(`Updated project metadata for "${updated.title}".`);
   };
 
@@ -504,14 +627,22 @@ export default function App() {
       confirmLabel: 'Delete Project',
       tone: 'danger',
       onConfirm: async () => {
-        await deleteProject(project.id);
-        setConfirmState(null);
-        if (activeProject?.id === project.id) {
-          setActiveProject(null);
-          setProjectVersions([]);
+        setWorkspaceError('');
+        try {
+          await deleteProject(project.id);
+          setConfirmState(null);
+          if (activeProject?.id === project.id) {
+            setActiveProject(null);
+            activeProjectIdRef.current = null;
+            setProjectVersions([]);
+          }
+          await refreshProjectsList();
+          broadcastWorkspaceMutation(project.id, project.title);
+          showNotice(`Deleted "${project.title}".`);
+        } catch (err) {
+          setConfirmState(null);
+          setWorkspaceError(err?.message || `Failed to delete "${project.title}".`);
         }
-        await refreshProjectsList();
-        showNotice(`Deleted "${project.title}".`);
       },
     });
   };
@@ -539,6 +670,7 @@ export default function App() {
       staleBriefFields
     );
     setStaleBriefFields(nextStale);
+    setHasUnsavedChanges(true);
     setAnalysis((prev) =>
       prev
         ? {
@@ -632,6 +764,8 @@ export default function App() {
     setProjectType('AUTO_DETECT');
     setValidationError('');
     setApiError('');
+    setWorkspaceError('');
+    setHasUnsavedChanges(false);
     writeTabProjectId(null);
     setViewMode('workspace');
     if (typeof document !== 'undefined') {
@@ -778,6 +912,7 @@ export default function App() {
       delete next[fieldName];
       return next;
     });
+    setHasUnsavedChanges(true);
     setAnalysis((prev) => (prev ? { ...prev, brief: updatedBrief } : prev));
   };
 
@@ -939,6 +1074,26 @@ export default function App() {
                   : 'max-w-5xl'
               } ${!analysis && !isLoading && viewMode === 'workspace' ? 'py-5 sm:py-8' : ''}`}
             >
+              {workspaceError && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-[#666666] bg-[#F4F4F2] px-4 py-2.5 text-xs font-medium text-[#111111]"
+                >
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 text-[#111111]" strokeWidth={1.75} aria-hidden="true" />
+                    <span>{workspaceError}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setWorkspaceError('')}
+                    aria-label="Dismiss error banner"
+                    className="rounded p-1 text-[#555555] hover:bg-[#E8E8E6] hover:text-[#111111]"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
+
               {workspaceNotice && (
                 <div
                   role="status"
@@ -1051,6 +1206,8 @@ export default function App() {
                         highlightedSpan={highlightedSpan}
                         activeProject={activeProject}
                       />
+
+                      <CopyActionsBar analysis={analysis} />
 
                       </>}
 
