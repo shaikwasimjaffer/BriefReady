@@ -32,6 +32,7 @@ import {
   serializeWorkspaceToVersionPayload,
   setWorkspaceUserScope,
   updateProjectMeta,
+  warmBackend,
 } from './api/workspaceClient';
 import AuthModal from './components/AuthModal';
 import ClientReviewDashboardView from './components/ClientReviewDashboardView';
@@ -424,6 +425,7 @@ export default function App() {
     setAuthContextMessage('');
     setShowDemoCredentials(true);
     setAuthModalOpen(true);
+    void warmBackend().catch(() => {});
   };
 
   const handleLogout = async () => {

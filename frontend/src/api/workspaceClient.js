@@ -11,23 +11,29 @@ import {
 } from '../utils/projectIndexedDb';
 
 let activeScopeKey = 'anonymous';
+const AUTH_REQUEST_TIMEOUT_MS = 90_000;
 
 export function setWorkspaceUserScope(user) {
   activeScopeKey = buildScopeKey(user);
 }
 
 export function getAuthMe() {
-  return apiRequest('/api/auth/me', { method: 'GET' });
+  return apiRequest('/api/auth/me', { method: 'GET', timeoutMs: AUTH_REQUEST_TIMEOUT_MS });
 }
 
 export function getDemoConfig() {
-  return apiRequest('/api/auth/demo-config', { method: 'GET' });
+  return apiRequest('/api/auth/demo-config', { method: 'GET', timeoutMs: AUTH_REQUEST_TIMEOUT_MS });
+}
+
+export function warmBackend() {
+  return apiRequest('/api/health', { method: 'GET', timeoutMs: AUTH_REQUEST_TIMEOUT_MS });
 }
 
 export function registerAccount({ name, email, password }) {
   return apiRequest('/api/auth/register', {
     method: 'POST',
     body: { name, email, password },
+    timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
   });
 }
 
@@ -35,6 +41,7 @@ export function loginAccount({ email, password }) {
   return apiRequest('/api/auth/login', {
     method: 'POST',
     body: { email, password },
+    timeoutMs: AUTH_REQUEST_TIMEOUT_MS,
   });
 }
 
