@@ -1,259 +1,175 @@
 # BriefReady
 
-BriefReady transforms informal client requests into structured, evidence-verified project requirements, identifies missing information, prioritises clarification questions, and prepares professional project briefs.
+BriefReady turns unstructured client messages into structured, quote-verified project requirements, surfaces missing scope decisions and clarification questions, and generates editable briefs, client sign-off links, and `.pdf`/`.docx` deliverables.
 
-Freelancers, independent developers, and small software teams often receive project requests that are ambiguous, incomplete, or full of subjective phrases such as "modern", "fast", or "mobile-friendly". BriefReady preserves the client's exact original message, extracts candidate requirements with Google Gemini, deterministically verifies supporting quotations against character offsets, surfaces gaps and prioritised client questions, and maintains a synchronised 15-section brief and deliverables checklist.
-
-Because AI extraction is probabilistic, BriefReady keeps **human review mandatory**—classifications (`CONFIRMED`, `UNCLEAR`, `MISSING`), quotation badges, and brief sections remain editable and transparent before client sharing or issue export.
-
-- **Public GitHub Repository:** https://github.com/shaikwasimjaffer/BriefReady
-- **Maintained Round 3 Branch:** `round3-final-build`
-- **Public Production URLs:** Frontend `https://brief-ready-gray.vercel.app/` (Vercel) | Backend `https://briefready-3zpb.onrender.com` (Render)
+- **Live App:** https://brief-ready-gray.vercel.app/
+- **API Health:** https://briefready-3zpb.onrender.com/api/health
+- **Repository:** https://github.com/shaikwasimjaffer/BriefReady (active branch: `round3-final-build`; `main` holds the Round 2 baseline)
 
 ---
 
-## Core Features & Round 3 Improvements
+## Core Capabilities
 
-### Core Requirements Analysis
+### Requirement Extraction & Verification
+- **Raw Request Intake:** Accepts up to `10,000` UTF-16 characters verbatim (`Auto-detect`, `WEBSITE_WEB_APP`, `MOBILE_APP`, or `API_BACKEND_SERVICE`).
+- **Source Integrity Gate:** `SpringAiGeminiExtractor` extracts candidate items with strict-JSON sanitization and one schema retry; `SourceIntegrityGateService` verifies every `CONFIRMED` requirement against exact UTF-16 `[start..end)` substrings in the original message (`VERIFIED`, `POSITION_CORRECTED`, `UNVERIFIED`).
+- **Gaps, Ranked Questions & Editable Brief:** Flags vague terms, evaluates missing-information rules per project type, prioritizes up to `8` clarification questions (`HIGH` / `MEDIUM` / `LOW`), and updates an editable 15-section brief and deliverables checklist while marking unconfirmed fields `To be confirmed.` and alerting on stale edits.
+- **Markdown Copy Bar:** Quick-copy controls inside `Overview` copy formatted Markdown for the executive summary, open questions, deliverables, brief, or full report.
 
-- **Client Request Input & Category Selection:** Accepts raw client messages (up to `10,000` characters) verbatim with `Auto-detect` or explicit selection across `WEBSITE_WEB_APP`, `MOBILE_APP`, and `API_BACKEND_SERVICE`.
-- **Gemini Extraction & Deterministic Source Integrity Gate:** Extracts requirements with structured outputs (`SpringAiGeminiExtractor`), includes malformed-JSON sanitization and one strict-JSON retry, then deterministically computes UTF-16 `[start..end)` character offsets (`SourceIntegrityGateService`) so every verified claim links directly to exact source text.
-- **Evidence Classification & Continuation Refinement:** Classifies items as `CONFIRMED`, `UNCLEAR`, or `MISSING`, tracks vague expressions, and supports follow-up refinements directly from the workspace.
-- **Context-Aware Information Gaps & Prioritised Questions:** Checks canonical missing decisions by project type and ranks clarification questions (`HIGH`, `MEDIUM`, `LOW`) by delivery impact.
-- **Editable 15-Section Brief, Deliverables & Markdown Clipboard:** Keeps human edits separate from derived updates, flags stale sections (`Outdated` / `Refresh`), tracks deliverables, and copies formatted Markdown snippets.
+### Multi-Project Workspaces & Versioning
+- **Browser IndexedDB + Backend Sync:** Saves multiple project workspaces in browser IndexedDB (`briefready_workspaces_v1`) so projects survive page reloads and backend restarts, automatically calling `PUT /api/projects/{projectId}/sync` if missing from backend memory.
+- **Immutable Snapshots & Diffs:** Computes sorted-key `SHA-256` payload digests (`PayloadSerializationService`) to skip identical saves, supports side-by-side diffs (`vL` vs `vR`), and restores older versions as new incremented snapshots without overwriting history.
 
-### Round 3 Improvement 1: Persistent Multi-Project Workspaces
-
-- **Multi-Project Library:** Create, open, edit metadata, rename (with inline validation), filter, and delete multiple project workspaces (`ProjectsDashboard`).
-- **Browser-Side IndexedDB Persistence:** Projects and version snapshots persist across browser refreshes and backend restarts inside the user's browser profile (`briefready_workspaces_v1` IndexedDB store), automatically re-syncing to backend memory on demand (`PUT /api/projects/{projectId}/sync`). *Note: IndexedDB data lives only inside the local browser profile and does not automatically synchronize across devices or separate browsers.*
-- **Immutable Versioning, Compare & Non-Destructive Restore:** Computes `SHA-256` payload hashes (`PayloadSerializationService`), suppresses identical duplicate saves, compares two snapshots side-by-side, and restores older snapshots as new incremented versions without overwriting history.
-
-### Round 3 Improvement 2: Client Collaboration and Approval Workflow
-
-- **Hashed Secret Review Links:** Generates 256-bit `SecureRandom` tokens while storing only their `SHA-256` hash on the server (`ClientCollaborationService`), with configurable expiration (1–365 days), manual revocation, and granular permissions.
-- **Unauthenticated Client Review Portal (`/review/:token`):** Clients review a locked snapshot without creating an account, record `APPROVED`, `CHANGES_REQUESTED`, or `REJECTED` decisions per requirement, answer clarification questions (stored separately without mutating original source quotes), and post discussion comments.
-- **Developer Review Dashboard:** Aggregates open links, decision counts, client answers, and comment threads across owned projects.
-- **In-Memory Volatility Notice:** Review links, approval decisions, clarification answers, and comments are stored in bounded backend memory (`InMemoryBriefReadyStore`) and are cleared when the backend process restarts or redeploys.
-
-### Round 3 Improvement 3: Professional PDF/DOCX Export and PM Integrations
-
-- **PDF & Word Export:** Generates downloadable `.pdf` specifications via Apache PDFBox (`3.0.4`) and editable `.docx` documents via Apache POI (`5.4.0`), preserving `To be confirmed.` markers and evidence statuses.
-- **Jira Cloud & Linear Integrations:** Stores user-supplied personal API tokens in backend memory encrypted with `AES-256-GCM` (`IntegrationCryptoService`), enforces HTTPS and private/loopback SSRF blocking (`HttpPmProviderClient`), tests connections, discovers Jira projects or Linear teams, and prevents duplicate external issue creation.
-- **Export Eligibility & Test Scope:** Only `CONFIRMED` requirements whose source evidence is verified, position-corrected, or explicitly marked human-reviewed are eligible for issue creation (`IntegrationService`). Automated Jira/Linear test suites use mocks/wire-level checks; live issue creation against external cloud tenants requires valid user-supplied credentials and is not verified automatically in CI.
+### Client Review & Delivery Exports
+- **Unauthenticated Client Portal (`/review/:token`):** Issues 256-bit `SecureRandom` share links (only `SHA-256` digests are stored server-side) with configurable expiry and permissions. Clients can record `APPROVED`, `CHANGES_REQUESTED`, or `REJECTED` decisions, answer clarification questions, and post comments without signing in. Links can be revoked from `Client Reviews`.
+- **PDF & Word Export:** Exports client-ready A4 `.pdf` files via Apache PDFBox `3.0.4` and `.docx` files via Apache POI `5.4.0`.
+- **Jira Cloud & Linear Vault (SSRF-Guarded):** Encrypts API tokens at rest in backend memory (`AES-256-GCM` via `IntegrationCryptoService`), blocks `http://` and loopback/private/metadata URLs (`HttpPmProviderClient` rejects e.g. `169.254.169.254` with `400`), tests targets, and exports only eligible verified `CONFIRMED` items without duplicates.
 
 ---
 
-## Technology Stack
-
-Verified directly from [`frontend/package.json`](frontend/package.json) and [`backend/pom.xml`](backend/pom.xml):
-
-| Layer | Technology | Version | Purpose in BriefReady |
-| :--- | :--- | :--- | :--- |
-| Frontend UI | React + React DOM | `19.3.1` | Single-page conversational workspace, review portal, modals |
-| Build & Dev Server | Vite + `@vitejs/plugin-react` | `8.4.0` / `6.3.0` | Bundling, TypeScript-free JSX compilation, `/api` dev proxy |
-| Styling & Icons | Tailwind CSS + Lucide React | `4.3.5` / `1.87.0` | Monochrome editorial UI tokens (`index.css`) and icons |
-| Browser Storage | Web IndexedDB API | Browser native | Persistent client-side storage for projects and versions |
-| Backend Runtime | Java + Spring Boot | Java `21` / Boot `4.2.0` | Embedded Tomcat REST API, validation, exception handling |
-| Security | Spring Security (`BCrypt`, CSRF) | Boot `4.2.0` managed | In-memory cookie sessions (`BRIEFREADY_SESSION`) & `X-XSRF-TOKEN` |
-| AI Integration | Spring AI (`spring-ai-starter-model-google-genai`) | `2.0.0` | Structured Gemini extraction (`gemini-3.5-flash-lite` default) |
-| Document Exports | Apache PDFBox + Apache POI (`poi-ooxml`) | `3.0.4` / `5.4.0` | Multi-page PDF and structured `.docx` specification export |
-| External PM Client | `java.net.http.HttpClient` + Jackson | JDK `21` | Jira Cloud REST API v3 and Linear GraphQL API calls |
-| Testing | Maven Surefire + JUnit + Vitest + ESLint | Vitest `5.1.2` / ESLint `10.15.0` | Backend unit/MockMvc suites and frontend lint/unit tests |
-
----
-
-## Repository Structure
+## Architecture & Data Persistence
 
 ```text
-BriefReady/
-├── backend/
-│   ├── .mvn/                         # Maven Wrapper binaries & properties
-│   ├── src/
-│   │   ├── main/
-│   │   │   ├── java/com/briefready/backend/
-│   │   │   │   ├── config/           # SecurityConfig, CORS config
-│   │   │   │   ├── controller/       # Health, Analysis, Auth, Projects, Reviews, Export, Integrations
-│   │   │   │   ├── domain/           # Core requirement, classification, brief & deliverable records
-│   │   │   │   ├── dto/              # Request/response records & Jakarta validation rules
-│   │   │   │   ├── entity/           # In-memory domain entities
-│   │   │   │   ├── exception/        # AiAnalysisException & GlobalExceptionHandler
-│   │   │   │   ├── repository/       # Bounded InMemoryBriefReadyStore & repository adapters
-│   │   │   │   ├── security/         # Principal, UserDetailsService & ClientIpResolver
-│   │   │   │   └── service/          # Gemini extractor, Source Integrity Gate, Exports, PM clients
-│   │   │   └── resources/
-│   │   │       └── application.properties
-│   │   └── test/                     # JUnit, MockMvc, Security, Export & PM unit/integration tests
-│   ├── .env.example                  # Documented backend environment variables (no secrets)
-│   ├── Dockerfile                    # Multi-stage Eclipse Temurin 21 build + JRE runtime image
-│   ├── mvnw / mvnw.cmd               # Maven Wrapper scripts (global Maven not required)
-│   └── pom.xml                       # Backend dependencies & Java 21 configuration
-├── frontend/
-│   ├── src/
-│   │   ├── api/                      # fetch wrappers, CSRF token handling, 404 IndexedDB resync
-│   │   ├── components/               # Workspace, Sidebar, Inspector, Projects, Reviews, Export modals
-│   │   ├── test/                     # Vitest setup
-│   │   ├── utils/                    # projectIndexedDb.js, stateSync.js, formatters.js, clipboard.js
-│   │   ├── App.jsx                   # Application shell & workflow orchestration
-│   │   └── index.css                 # Strict monochrome design tokens
-│   ├── .env.example                  # Frontend proxy/URL example variables
-│   ├── package.json                  # Scripts and dependency manifest
-│   ├── package-lock.json             # Locked dependency graph (`npm ci` supported)
-│   ├── vercel.json                   # Vercel `/api/*` rewrite & SPA routing fallback
-│   └── vite.config.js                # Local `/api` proxy to `http://localhost:8080`
-├── docs/                             # Architecture, API, Testing, Deployment, Security & QA docs
-├── .env.example                      # Combined local reference environment file
-├── docker-compose.yml                # Optional containerized backend definition
-├── CONTRIBUTING.md                   # Development & pull-request guidelines
-└── README.md
+Browser (React 19 SPA + IndexedDB: briefready_workspaces_v1)
+  │
+  ├── same-origin /api/* (Vite dev proxy -> :8080 | Vercel rewrite -> Render)
+  ▼
+Spring Boot 4.2 REST API (Java 21)
+  ├── Spring Security (BRIEFREADY_SESSION HttpOnly cookie + X-XSRF-TOKEN)
+  ├── Gemini Extraction -> SourceIntegrityGateService -> BriefAssemblyService
+  ├── DocumentExportService (PDFBox / POI) & HttpPmProviderClient (Jira / Linear)
+  └── InMemoryBriefReadyStore (bounded RAM caches; seeded Judge Demo on boot)
 ```
+
+BriefReady intentionally runs **without PostgreSQL or any external database** so the backend deploys standalone on free-tier container hosting:
+
+| Data | Storage | Survives Refresh? | Survives Backend Restart? |
+| :--- | :--- | :--- | :--- |
+| Saved projects & versions (`v1..vN`) | Browser IndexedDB + Backend RAM cache | Yes | Yes, within the same browser profile (`PUT /sync`) |
+| Registered accounts & HTTP sessions | Backend memory (`InMemoryBriefReadyStore`) | Yes, while server stays up | No (`Judge Demo` re-seeds on every startup) |
+| Review links, decisions, Q&A & comments | Backend bounded maps (max `500` reviews) | Yes, while server stays up | No |
+| Encrypted Jira/Linear tokens & mappings | Backend memory (`AES-256-GCM`) | Yes, while server stays up | No |
 
 ---
 
-## Quickstart: Clone and Run Locally
+## Tech Stack
 
-### 1. Prerequisites
+| Layer | Stack |
+| :--- | :--- |
+| Frontend | React `19.3.1`, Vite `8.4.0`, Tailwind CSS `4.3.5`, Lucide React `1.87.0` |
+| Backend | Java `21`, Spring Boot `4.2.0` (`WebMVC`, `Security`, `Validation`), Spring AI `2.0.0` (`google-genai`) |
+| Exports & HTTP | Apache PDFBox `3.0.4`, Apache POI `5.4.0` (`poi-ooxml`), JDK `HttpClient` |
+| Tooling & Tests | Maven Wrapper (`mvnw`), JUnit 5, Spring MockMvc, Vitest `5.1.2`, ESLint `10.15.0` |
 
-| Tool | Required Version | Install Reference | Notes |
-| :--- | :--- | :--- | :--- |
-| Git | Any modern 2.x | https://git-scm.com/downloads | Used to clone and switch branches |
-| Java JDK | **Java 21** | https://adoptium.net/temurin/releases/?version=21 | Required by Spring Boot backend |
-| Node.js & npm | **Node.js 20+** (includes `npm`) | https://nodejs.org/ | Required to install and serve frontend |
-| Google Gemini API Key | AI Studio key | https://aistudio.google.com/apikey | Needed for live `/api/analysis` AI extraction |
+---
 
-- **No global Maven required:** Use the included `./mvnw` (macOS/Linux) or `.\mvnw.cmd` (Windows).
-- **No PostgreSQL or Docker required:** BriefReady runs standalone without any external database.
+## Run Locally
 
-### 2. Clone the Repository & Select Branch
+### Prerequisites
+- **Java 21** (Temurin or equivalent JDK)
+- **Node.js 20+** and `npm`
+- **Google Gemini API Key** (from Google AI Studio) — needed only for live `/api/analysis` calls
 
+### 1. Clone and switch branch
 ```bash
 git clone https://github.com/shaikwasimjaffer/BriefReady.git
 cd BriefReady
 git switch round3-final-build
-git pull origin round3-final-build
 ```
 
-- `git switch round3-final-build` checks out the maintained Round 3 codebase (`main` preserves the Round 2 baseline).
+### 2. Start the backend
+Spring Boot does not read `.env` files automatically; export variables in your shell before starting.
 
-### 3. Configure and Start the Backend (Terminal 1)
-
-Spring Boot reads environment variables from your shell or IDE environment (it does **not** automatically parse `.env` files).
-
-**Windows (PowerShell):**
-
+**PowerShell (Windows):**
 ```powershell
 cd backend
 $env:GEMINI_API_KEY="your-google-gemini-api-key"
-$env:INTEGRATION_CREDENTIAL_ENCRYPTION_KEY="dev-local-placeholder-key-change-me"
-.\mvnw.cmd test
+$env:INTEGRATION_CREDENTIAL_ENCRYPTION_KEY="replace-with-local-passphrase-or-base64-key"
 .\mvnw.cmd spring-boot:run
 ```
 
-**macOS / Linux (bash / zsh):**
-
+**bash / zsh (macOS / Linux):**
 ```bash
 cd backend
 chmod +x mvnw
 export GEMINI_API_KEY="your-google-gemini-api-key"
-export INTEGRATION_CREDENTIAL_ENCRYPTION_KEY="dev-local-placeholder-key-change-me"
-./mvnw test
+export INTEGRATION_CREDENTIAL_ENCRYPTION_KEY="replace-with-local-passphrase-or-base64-key"
 ./mvnw spring-boot:run
 ```
 
-Wait until logs show `Tomcat started on port 8080`, then verify the health endpoint:
-
+Confirm startup:
 ```bash
 curl http://localhost:8080/api/health
+# {"service":"BriefReady API","status":"UP"}
 ```
 
-Expected response:
-
-```json
-{"service":"BriefReady API","status":"UP"}
-```
-
-### 4. Install and Start the Frontend (Terminal 2)
-
-Open a **second terminal** from the repository root (`BriefReady/`):
-
+### 3. Start the frontend
+In a second terminal from `BriefReady/`:
 ```bash
 cd frontend
 npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173` in your browser. Vite automatically forwards `/api/*` requests to `http://localhost:8080` (`VITE_API_PROXY_TARGET` in `frontend/vite.config.js`), so no source edits are needed to connect frontend and backend.
+Open `http://localhost:5173`. Vite proxies `/api/*` to `http://localhost:8080` automatically (`frontend/vite.config.js`).
 
-### 5. First-Run Local Verification
-
-1. On `http://localhost:5173`, click **Load sample request** then **Analyze Request** to verify live Gemini extraction and deterministic source verification.
-2. Click **Try Judge Demo** to open the judge credentials dialog. Copy or fill the displayed email and password, then explicitly choose **Sign In** to access the sample projects. You can also create a new account to explore **My Projects**, save a workspace into IndexedDB, create a public review link under **Share Review**, and download a **PDF** or **DOCX** file via **Export / PM**.
+### 4. Try the workspace flow
+- On the landing page, click **Load sample request** and **Analyze request** (requires `GEMINI_API_KEY`).
+- Or click **Try Judge Demo** -> **Fill sign-in fields** -> **Sign In** to open pre-seeded demo workspaces without running an AI call.
 
 ---
 
-## Backend Environment Variables
+## Running Tests
 
-Verified against [`backend/src/main/resources/application.properties`](backend/src/main/resources/application.properties). See [`backend/.env.example`](backend/.env.example) for a clean template.
+### Backend (`62` tests across `12` suites; mocked Gemini responses, zero API quota used)
+```powershell
+cd backend
+.\mvnw.cmd clean package
+```
 
-| Variable | Required? | Default | Purpose |
+### Frontend (`34` tests across `5` Vitest files, ESLint, and Vite production build)
+```bash
+cd frontend
+npm run lint
+npx vitest run
+npm run build
+```
+
+---
+
+## Environment Variables
+
+Templates are provided in [backend/.env.example](backend/.env.example) and [frontend/.env.example](frontend/.env.example). Never commit secrets or place `GEMINI_API_KEY` in any `VITE_*` variable.
+
+| Variable | Scope | Default | Notes |
 | :--- | :--- | :--- | :--- |
-| `PORT` | Optional | `8080` | HTTP server listen port (set automatically by Render) |
-| `GEMINI_API_KEY` | **Required for AI Analysis** | `UNSET` | Server-side Google Gemini API key (`503` returned if unset) |
-| `GEMINI_MODEL` | Optional | `gemini-3.5-flash-lite` | Target Gemini model via Spring AI |
-| `GEMINI_MAX_TOKENS` | Optional | `8192` | Maximum output token budget per extraction |
-| `AI_TIMEOUT_SECONDS` | Optional | `45` | Hard server-side Gemini timeout in seconds |
-| `INTEGRATION_CREDENTIAL_ENCRYPTION_KEY` | **Required for PM Vault** | Empty | Base64 32-byte key or passphrase for `AES-256-GCM` Jira/Linear secrets |
-| `CORS_ALLOWED_ORIGINS` | Optional locally / **Required in prod** | `http://localhost:5173,http://localhost:4173` | Comma-separated permitted CORS origins |
-| `SESSION_COOKIE_SECURE` | Optional (`true` in HTTPS prod) | `false` | Sets `Secure` attribute on `BRIEFREADY_SESSION` cookie |
-| `SESSION_COOKIE_SAME_SITE` | Optional | `lax` | Cookie `SameSite` policy |
-| `SESSION_TIMEOUT` | Optional | `7d` | In-memory HTTP session expiration |
-| `TRUST_FORWARDED_HEADERS` | Optional (`true` on Render) | `false` | Controls whether `ClientIpResolver` trusts `X-Forwarded-For` / `X-Real-IP` |
-| `FORWARD_HEADERS_STRATEGY` | Optional | `framework` | Spring Boot forwarded-header handling strategy |
-| `ANALYSIS_RATE_LIMIT_PER_MINUTE` | Optional | `20` | Max `/api/analysis` calls per client IP per minute |
-| `ANALYSIS_MAX_CONCURRENT_REQUESTS` | Optional | `4` | Max simultaneous Gemini extractions |
-| `LOGIN_RATE_LIMIT_PER_MINUTE` | Optional | `15` | Auth endpoint IP rate limit per minute |
-| `DEMO_ACCOUNT_ENABLED` | Optional | `true` | Enables/disables the public Judge Demo sandbox |
-| `DEMO_ACCOUNT_EMAIL` / `DEMO_ACCOUNT_PASSWORD` / `DEMO_ACCOUNT_NAME` | Optional | `judge.demo@briefready.app` / `BriefReadyDemo!2026` / `Judge Demo Reviewer` | Public sandbox credentials seeded on startup |
-
-*Frontend variables (`frontend/.env.example`):* `VITE_API_BASE_URL` should remain empty when using Vite dev proxy or Vercel `/api/*` rewrites so `HttpOnly` session cookies remain first-party; `VITE_API_PROXY_TARGET` defaults to `http://localhost:8080`. Never place `GEMINI_API_KEY` in any `VITE_*` variable.
+| `PORT` | Backend | `8080` | Injected automatically by Render |
+| `GEMINI_API_KEY` | Backend | `UNSET` | Server-only Google AI key (`503` returned if unset) |
+| `GEMINI_MODEL` | Backend | `gemini-3.5-flash-lite` | Override Gemini model ID |
+| `GEMINI_MAX_TOKENS` | Backend | `8192` | Max output token budget |
+| `AI_TIMEOUT_SECONDS` | Backend | `45` | Server-side AI request timeout |
+| `INTEGRATION_CREDENTIAL_ENCRYPTION_KEY` | Backend | Empty | Secret/32-byte key for `AES-256-GCM` PM token vault |
+| `CORS_ALLOWED_ORIGINS` | Backend | `http://localhost:5173,http://localhost:4173` | Must include Vercel origin in production |
+| `SESSION_COOKIE_SECURE` | Backend | `false` | Set `true` behind HTTPS proxy |
+| `SESSION_COOKIE_SAME_SITE` | Backend | `lax` | Session cookie `SameSite` policy |
+| `TRUST_FORWARDED_HEADERS` | Backend | `false` | Set `true` on Render so rate limiting reads real client IPs |
+| `FORWARD_HEADERS_STRATEGY` | Backend | `framework` | Spring Boot proxy header handling |
+| `DEMO_ACCOUNT_ENABLED` | Backend | `true` | Enables Judge Demo account seeding |
+| `VITE_API_BASE_URL` | Frontend | Empty | Leave empty so `/api/*` uses Vite proxy / Vercel rewrite |
+| `VITE_API_PROXY_TARGET` | Frontend | `http://localhost:8080` | Local Vite dev proxy destination |
 
 ---
 
-## Gemini, Jira Cloud & Linear Setup Notes
+## Known Limitations
 
-- **Google Gemini:** Create an API key in Google AI Studio and export `GEMINI_API_KEY` before starting Spring Boot. All prompts wrap user input inside JSON (`"untrustedClientRequest"`) with strict secret redaction in logs (`SpringAiGeminiExtractor`). If `GEMINI_API_KEY` is missing, `/api/analysis` returns `503 Service Unavailable`.
-- **Jira Cloud (Personal API Token):** Requires an Atlassian Cloud site URL (`https://your-domain.atlassian.net`), Atlassian account email, and API token. URL validation enforces `https://` and blocks localhost/loopback/private network targets against SSRF (`HttpPmProviderClient`).
-- **Linear (Personal API Key):** Uses `https://api.linear.app/graphql` with a Linear API key (`Authorization` header). Connection secrets are encrypted with `AES-256-GCM` in backend memory and never stored in browser storage or returned in clear text after creation (`secretHint` shows only last 4 characters).
-
----
-
-## Data Storage Model & Architectural Limitations
-
-BriefReady intentionally operates **without PostgreSQL or any external database** so the backend can deploy standalone on Render. Understand exactly where each type of data lives:
-
-| Data Category | Storage Mechanism | Survives Browser Refresh? | Survives Backend Restart? |
-| :--- | :--- | :--- | :--- |
-| Saved projects (`project`, metadata) | Browser **IndexedDB** (`briefready_workspaces_v1`) + Backend RAM cache | **Yes** | **Yes** (within same browser profile; auto-resyncs via `PUT /api/projects/{id}/sync`) |
-| Immutable versions (`v1..vN`, payloads) | Browser **IndexedDB** + Backend RAM cache | **Yes** | **Yes** (within same browser profile) |
-| Client review links, approvals, Q&A, comments | Backend **InMemoryBriefReadyStore** (bounded maps, max `500` reviews) | Yes, while server stays up | **No** (lost on backend restart or Render redeploy) |
-| Encrypted Jira/Linear credentials & issue mappings | Backend **InMemoryBriefReadyStore** (`AES-256-GCM`) | Yes, while server stays up | **No** (lost on backend restart/redeploy) |
-| Registered user accounts & HTTP sessions | Backend Spring Security in-memory store & `HttpSession` | Yes, while server stays up | **No** (`Judge Demo` re-seeds on every startup; custom accounts clear on restart) |
-
-IndexedDB workspaces are isolated to a single browser profile on one device and do **not** synchronize across browsers or devices.
+- IndexedDB workspaces are scoped to a single browser profile and do not sync across devices.
+- Backend sessions, client review links, feedback records, and encrypted PM credentials live in process RAM and clear on backend restart/redeploy.
+- Free-tier Render containers sleep after inactivity; the first request after idle may take ~15–40 seconds to wake.
+- Jira Cloud REST v3 and Linear GraphQL exports require user-supplied personal credentials; automated tests cover validation, encryption, SSRF blocking, and mocked HTTP behavior rather than live external SaaS tenants.
 
 ---
 
-## Documentation Navigation
+## Further Documentation
 
-| Document | Purpose |
-| :--- | :--- |
-| [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System boundaries, storage flows, and Mermaid lifecycle diagrams |
-| [`docs/API_REFERENCE.md`](docs/API_REFERENCE.md) | Complete REST API endpoints, schemas, auth/CSRF rules, and error payloads |
-| [`docs/TESTING.md`](docs/TESTING.md) | Running backend, frontend, build, and Playwright tests + test scope honesty |
-| [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Render backend & Vercel frontend configuration, proxy behavior, rollback |
-| [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | Symptom-based diagnostics and fixes for setup, AI, browser, and hosting issues |
-| [`docs/SECURITY.md`](docs/SECURITY.md) | Auth, CSRF, hashed tokens, `AES-256-GCM`, SSRF defense, rate limits & secret hygiene |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branch workflow, coding standards, lint/test checks, and submission checklist |
-| [`docs/FINAL_FEATURE_COMPLETION_MATRIX.md`](docs/FINAL_FEATURE_COMPLETION_MATRIX.md) | Audit of all core and Round 3 capabilities with completion status |
-| [`docs/BRIEFREADY_DESIGN_PSYCHOLOGY_AND_DECISIONS.md`](docs/BRIEFREADY_DESIGN_PSYCHOLOGY_AND_DECISIONS.md) | Human-centred UI, typography, contrast, and cognitive load rationale |
-| [`docs/FINAL_JUDGE_READINESS_REPORT.md`](docs/FINAL_JUDGE_READINESS_REPORT.md) | Prioritised P0/P1/P2 audit findings and judge readiness summary |
-| [`docs/FINAL_TEST_RESULTS.md`](docs/FINAL_TEST_RESULTS.md) | Observed Maven, ESLint, Vitest, Vite, and Playwright verification counts |
+- [Architecture](docs/ARCHITECTURE.md) | [API Reference](docs/API_REFERENCE.md) | [Security](docs/SECURITY.md)
+- [Testing](docs/TESTING.md) | [Deployment](docs/DEPLOYMENT.md) | [Troubleshooting](docs/TROUBLESHOOTING.md) | [Contributing](CONTRIBUTING.md)
