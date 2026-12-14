@@ -71,6 +71,7 @@ export default function CopyActionsBar({ analysis }) {
   };
 
   const handleDetailsBlur = (event) => {
+    if (pendingKeyRef.current) return;
     if (detailsRef.current && !detailsRef.current.contains(event.relatedTarget)) {
       detailsRef.current.open = false;
     }
@@ -107,7 +108,15 @@ export default function CopyActionsBar({ analysis }) {
   return (
     <div className="space-y-2.5 rounded-lg border border-[#E8E8E6] bg-[#FAFAFA] px-4 py-3">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <span className="font-mono text-[11px] uppercase tracking-wider text-[#555555]">Quick actions</span>
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[11px] uppercase tracking-wider text-[#555555]">Quick actions</span>
+          {copiedKey && !copyError && (
+            <span className="inline-flex items-center gap-1 rounded border border-[#D2D2CF] bg-white px-2 py-0.5 text-[11px] font-medium text-[#111111]">
+              <Check className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
+              Copied
+            </span>
+          )}
+        </div>
         <details
           ref={detailsRef}
           onKeyDown={handleDetailsKeyDown}
